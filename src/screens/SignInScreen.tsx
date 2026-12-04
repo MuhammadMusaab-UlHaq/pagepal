@@ -10,6 +10,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
   const [creating, setCreating] = useState(false) // false: signing in to an existing account
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [error, setError] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -85,12 +86,18 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
           <input
             id="password"
             name="password"
-            type="password"
+            type={showPassword ? 'text' : 'password'}
+            spellCheck={false}
+            autoCapitalize="off"
             autoComplete={creating ? 'new-password' : 'current-password'}
             aria-describedby={creating ? 'password-hint' : undefined}
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
+          <label className="check">
+            <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+            Show password
+          </label>
         </div>
         {/* aria-disabled rather than disabled, so keyboard focus stays on the button while waiting */}
         <button type="submit" className="primary" aria-disabled={waiting || undefined}>

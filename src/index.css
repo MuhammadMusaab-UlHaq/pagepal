@@ -213,6 +213,27 @@ button[aria-disabled='true'] {
   font: inherit;
 }
 
+/* A checkbox under a field. The label is part of the target, so the row is 48 px high. */
+.field .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.field .check input {
+  width: 1.5rem;
+  height: 1.5rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .form-error {
   margin: 1rem 0 0;
   font-weight: 600;
