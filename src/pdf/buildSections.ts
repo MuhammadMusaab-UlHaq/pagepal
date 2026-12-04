@@ -284,6 +284,8 @@ function startsBlock(line: Line, previous: Line, bodySize: number, lineSpacing: 
     return SENTENCE_END.test(previous.text) || previous.size >= HEADING_SIZE_RATIO * bodySize
   }
   if (previous.y - line.y > PARAGRAPH_GAP_RATIO * lineSpacing * (line.size / bodySize)) return true
+  // The shorter next line of a centred title starts further right, which isn't a paragraph indent.
+  if (line.size >= HEADING_SIZE_RATIO * bodySize) return false
   // Under a list marker, a deeper line is a hanging indent, not a new paragraph.
   return line.x - previous.x > PARAGRAPH_INDENT_EM * line.size && !LIST_MARKER.test(previous.text)
 }

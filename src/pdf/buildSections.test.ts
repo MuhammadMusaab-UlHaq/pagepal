@@ -251,6 +251,30 @@ describe('buildSections', () => {
     ])
   })
 
+  it('joins the lines of a centred title into one heading, though the shorter line starts further right', () => {
+    const sections = build([
+      [
+        run('Keeping Your Place: Attention Lapses During Solo', 708, { x: 90, size: 20 }),
+        run('Reading', 684, { x: 270, size: 20 }),
+        run('Students who study alone often know what they', 640),
+        run('need to read but struggle to stay with it.', 624),
+      ],
+    ])
+    expect(sections).toEqual([
+      {
+        id: 's1',
+        title: 'Keeping Your Place: Attention Lapses During Solo Reading',
+        paragraphs: [
+          {
+            id: 'p1',
+            text: 'Students who study alone often know what they need to read but struggle to stay with it.',
+            page: 1,
+          },
+        ],
+      },
+    ])
+  })
+
   it('keeps a heading-size line longer than 150 characters as a paragraph', () => {
     const lead =
       'Students who took a short break every twenty minutes remembered more of what they had read, and most of them said the text felt easier to follow afterwards.'
@@ -595,6 +619,30 @@ describe('buildSections with outline titles as heading hints', () => {
   it('leaves a heading that font size already found as it was', () => {
     const pages = [[run('Introduction', 730, { size: 18 }), run('Reading on a screen is hard.', 700)]]
     expect(build(pages, [{ title: 'Introduction', page: 1 }])).toEqual(build(pages))
+  })
+
+  it('keeps two outline titles in a row as two headings, where size alone would join them', () => {
+    const pages = [
+      [
+        run('2 Background', 700, { size: 15 }),
+        run('2.1 Rereading as a signal', 680, { size: 15 }),
+        run('Rereading is a normal part of studying', 650),
+        run('difficult material.', 634),
+      ],
+    ]
+    expect(build(pages).map((section) => section.title)).toEqual(['2 Background 2.1 Rereading as a signal'])
+    const hints = [
+      { title: '2 Background', page: 1 },
+      { title: '2.1 Rereading as a signal', page: 1 },
+    ]
+    expect(build(pages, hints)).toEqual([
+      { id: 's1', title: '2 Background', paragraphs: [] },
+      {
+        id: 's2',
+        title: '2.1 Rereading as a signal',
+        paragraphs: [{ id: 'p1', text: 'Rereading is a normal part of studying difficult material.', page: 1 }],
+      },
+    ])
   })
 
   it('makes only the first matching line on the page a heading for each title', () => {
