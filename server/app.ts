@@ -1,4 +1,5 @@
-// The PagePal server: accounts, the PDFs students add, where they stopped reading, and the app itself.
+// The PagePal server: accounts, the PDFs students add, where they stopped reading, study session logs, and the
+// app itself.
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -6,6 +7,7 @@ import express from 'express'
 import type { ErrorRequestHandler, Express, RequestHandler } from 'express'
 import { authRouter } from './auth.ts'
 import { docsRouter, SMALL_JSON_LIMIT_BYTES } from './docs.ts'
+import { sessionsRouter } from './sessions.ts'
 
 const ALLOWED_HOSTNAMES = new Set(['localhost', '127.0.0.1'])
 const PDFJS_DIR = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
@@ -47,6 +49,7 @@ export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express 
   })
 
   app.use('/api/docs', docsRouter(db))
+  app.use('/api/sessions', sessionsRouter(db))
   app.use('/api', express.json({ limit: SMALL_JSON_LIMIT_BYTES }), authRouter(db))
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'notFound' })

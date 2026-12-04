@@ -9,3 +9,6 @@ export const PASSWORD_MIN_CHARS = 8
 export const PASSWORD_MAX_CHARS = 128
 export const ZOOM_MIN = 0.5 // 50%
 export const ZOOM_MAX = 4   // 400%
+export const MAX_SESSION_EVENTS_PER_REQUEST = 200
+export const MAX_EVENT_TEXT_CHARS = 300        // a state's reason, and each line of an offer's "why now"
+export const MAX_INTERVENTION_PARAGRAPHS = 50

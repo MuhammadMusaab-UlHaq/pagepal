@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, getMe, onSignedOut, signOut, UNREACHABLE_MESSAGE } from './api.ts'
+import * as session from './attention/session.ts'
 import { AppShell } from './components/AppShell.tsx'
 import { savePositionNow } from './reader/positionSaver.ts'
 import { LIBRARY_PATH, navigate, routeFromPath, SIGN_IN_PATH, usePath } from './router.ts'
@@ -58,6 +59,8 @@ function App() {
   /** If the server doesn't answer, the student is still signed in there, so the unreachable page tries again. */
   async function signOutNow() {
     await savePositionNow() // while the session still works
+    // The study session ends with the sign-in. Never rejects: if the server is down, signing out fails next.
+    await session.end()
     try {
       await signOut()
     } catch {

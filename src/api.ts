@@ -1,5 +1,5 @@
 // Calls to the PagePal server on this laptop. Every failure is thrown as an ApiError.
-import type { DocSummary, NewDoc, ReadingPosition, StudyDoc } from './types.ts'
+import type { DocSummary, EpochMs, NewDoc, OpenSession, ReadingPosition, SessionEvent, StudyDoc } from './types.ts'
 
 export const UNREACHABLE_MESSAGE = "PagePal on this laptop isn't responding. Check that it's still running, then try again."
 
@@ -138,6 +138,32 @@ export async function removeDoc(id: string): Promise<void> {
 /** keepalive lets the save finish when it is sent as the page closes. */
 export async function savePosition(id: string, position: ReadingPosition): Promise<void> {
   await call(`${docPath(id)}/position`, { method: 'PUT', body: position, keepalive: true })
+}
+
+export interface StartedSession {
+  id: string
+  docId: string
+  startedAt: EpochMs
+}
+
+/** Starts a study session on a doc. The server ends any other open session of this account. */
+export async function startStudySession(docId: string): Promise<StartedSession> {
+  const options: CallOptions = { method: 'POST', body: { docId }, signal: accountSignal() }
+  return (await callJson<{ session: StartedSession }>('/api/sessions', options)).session
+}
+
+/** The account's study session that hasn't ended, with its log so far, or null. */
+export async function getOpenStudySession(): Promise<OpenSession | null> {
+  return (await callJson<{ session: OpenSession | null }>('/api/sessions/open', { signal: accountSignal() })).session
+}
+
+/**
+ * Adds events to a session's log. `keepalive` lets the request finish when it is sent as the page closes;
+ * browsers allow it only for bodies up to 64 KiB, so it is for that case alone.
+ */
+export async function sendSessionEvents(sessionId: string, events: SessionEvent[], keepalive: boolean): Promise<void> {
+  const path = `/api/sessions/${encodeURIComponent(sessionId)}/events`
+  await call(path, { method: 'POST', body: { events }, keepalive })
 }
 
 export function thumbnailUrl(id: string): string {

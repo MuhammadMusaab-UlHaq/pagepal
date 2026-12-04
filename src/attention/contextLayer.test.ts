@@ -1,0 +1,638 @@
+import { describe, expect, it } from 'vitest'
+import type { Section, Signal } from '../types.ts'
+import { ContextLayer, formatDuration, type LayerOutput } from './contextLayer.ts'
+
+const T0 = 1_000_000
+
+function section(id: string, title: string | null, first: number, last: number): Section {
+  const paragraphs = []
+  for (let n = first; n <= last; n++) {
+    paragraphs.push({ id: `p${n}`, text: 'Text.', page: 1, boxes: [{ page: 1, left: 72, bottom: 600, right: 500, top: 620 }] })
+  }
+  return { id, title, titleBox: null, paragraphs }
+}
+
+// Three sections of five paragraphs: p1–p5 (before the first heading), p6–p10 and p11–p15.
+const SECTIONS = [section('s1', null, 1, 5), section('s2', 'Method', 6, 10), section('s3', 'Results', 11, 15)]
+
+type SignalInput = Signal extends infer S ? (S extends Signal ? Omit<S, 'at'> : never) : never
+
+/** Drives a layer on a fake clock, ticking once a second as the session does. */
+function setup(sections: Section[] = SECTIONS) {
+  let now = T0
+  let ids = 0
+  const layer = new ContextLayer(sections, { now, makeId: () => `i${++ids}` })
+  const outputs: LayerOutput[] = []
+  const t = {
+    layer,
+    outputs,
+    get now() {
+      return now
+    },
+    send(signal: SignalInput) {
+      outputs.push(...layer.signal({ ...signal, at: now } as Signal))
+    },
+    read(paragraphId: string | null, jump = false) {
+      t.send({ type: 'scroll', currentParagraphId: paragraphId, jump })
+    },
+    /** `input`: the student moves the mouse every second meanwhile. */
+    wait(seconds: number, { input = false } = {}) {
+      for (let i = 0; i < seconds; i++) {
+        now += 1000
+        if (input) t.send({ type: 'activity' })
+        outputs.push(...layer.tick(now))
+      }
+    },
+    leave(how: 'tab' | 'app' = 'tab') {
+      if (how === 'tab') t.send({ type: 'pageVisibility', visible: false })
+      else t.send({ type: 'windowFocus', focused: false })
+    },
+    come_back(how: 'tab' | 'app' = 'tab') {
+      if (how === 'tab') t.send({ type: 'pageVisibility', visible: true })
+      else t.send({ type: 'windowFocus', focused: true })
+    },
+    states() {
+      return outputs.flatMap((output) => (output.type === 'stateChanged' ? [output.state] : []))
+    },
+    offers() {
+      return outputs.flatMap((output) => (output.type === 'interventionOffered' ? [output] : []))
+    },
+    answers() {
+      return outputs.flatMap((output) => (output.type === 'interventionAnswered' ? [output] : []))
+    },
+    clear() {
+      outputs.length = 0
+    },
+  }
+  return t
+}
+
+/** Reads p1 to p<last> in order, `seconds` each, with input meanwhile. */
+function readThrough(t: ReturnType<typeof setup>, last: number, seconds = 5) {
+  for (let n = 1; n <= last; n++) {
+    t.read(`p${n}`)
+    t.wait(seconds, { input: true })
+  }
+}
+
+describe('on another tab or app', () => {
+  it('a 5 s glance at another tab: nothing', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(5)
+    t.come_back()
+    t.wait(5)
+    expect(t.outputs).toEqual([])
+  })
+
+  it('a 20 s lookup: drifted, then focused, but no recap', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(20)
+    t.come_back()
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'On another tab or app for 10 seconds' },
+      { type: 'stateChanged', at: T0 + 35_000, state: 'focused', reason: 'Back after 20 seconds on another tab or app' },
+    ])
+  })
+
+  it('DevTools, a system popup or a notification that takes focus for under 10 s: nothing', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    t.wait(9)
+    t.come_back('app')
+    expect(t.outputs).toEqual([])
+  })
+
+  it('45 s away: a recap of the paragraph being read and the 2 before it', () => {
+    const t = setup()
+    readThrough(t, 4)
+    t.leave()
+    t.wait(45)
+    t.come_back()
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.offers()).toEqual([
+      {
+        type: 'interventionOffered',
+        at: T0 + 65_000,
+        trigger: 'cameBack',
+        intervention: {
+          id: 'i1',
+          kind: 'recap',
+          at: T0 + 65_000,
+          paragraphIds: ['p2', 'p3', 'p4'],
+          whyNow: {
+            detected: 'You were on another tab or app for 45 seconds',
+            threshold: 'After 30 seconds away',
+            action: 'A recap of the last 3 paragraphs you read before you left',
+          },
+        },
+      },
+    ])
+    expect(t.layer.offer?.id).toBe('i1')
+  })
+
+  it('recaps fewer paragraphs at the start of the doc', () => {
+    const t = setup()
+    t.read('p1')
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers()[0].intervention.paragraphIds).toEqual(['p1'])
+    expect(t.offers()[0].intervention.whyNow.action).toBe('A recap of the last paragraph you read before you left')
+  })
+
+  it('away after 2 min, then a recap on return', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    t.wait(119)
+    expect(t.states()).toEqual(['drifted'])
+    t.wait(1)
+    expect(t.states()).toEqual(['drifted', 'away'])
+    expect(t.outputs[1]).toMatchObject({ reason: 'On another tab or app for 2 minutes' })
+    t.wait(10)
+    t.come_back('app')
+    expect(t.states()).toEqual(['drifted', 'away', 'focused'])
+    expect(t.offers()[0].intervention.whyNow.detected).toBe('You were on another tab or app for 2 minutes 10 seconds')
+  })
+
+  it('counts a tab switch and an app switch that overlap as one time away', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    t.wait(2)
+    t.leave('tab')
+    t.wait(20)
+    t.come_back('tab')
+    t.wait(20)
+    expect(t.states()).toEqual(['drifted'])
+    t.come_back('app')
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.offers()).toHaveLength(1)
+    expect(t.offers()[0].intervention.whyNow.detected).toBe('You were on another tab or app for 42 seconds')
+  })
+
+  it('catches thresholds crossed between ticks when the student comes back, stamped when they were crossed', () => {
+    const t = setup()
+    readThrough(t, 3)
+    const leftAt = t.now
+    t.leave()
+    // No ticks while the tab is hidden, as when Chrome holds up a hidden tab's timers.
+    t.layer.signal({ type: 'pageVisibility', at: leftAt + 150_000, visible: true }).forEach((output) => t.outputs.push(output))
+    expect(t.outputs.filter((output) => output.type === 'stateChanged')).toEqual([
+      { type: 'stateChanged', at: leftAt + 10_000, state: 'drifted', reason: 'On another tab or app for 10 seconds' },
+      { type: 'stateChanged', at: leftAt + 120_000, state: 'away', reason: 'On another tab or app for 2 minutes' },
+      {
+        type: 'stateChanged',
+        at: leftAt + 150_000,
+        state: 'focused',
+        reason: 'Back after 2 minutes 30 seconds on another tab or app',
+      },
+    ])
+    expect(t.offers()).toHaveLength(1)
+  })
+
+  it('stamps a late tick\'s drifted and away when they were crossed', () => {
+    const t = setup()
+    readThrough(t, 3)
+    const leftAt = t.now
+    t.leave()
+    t.outputs.push(...t.layer.tick(leftAt + 200_000))
+    expect(t.outputs.map((output) => output.at)).toEqual([leftAt + 10_000, leftAt + 120_000])
+  })
+
+  it('several switches in a row: one offer per 3 min, and Not now quiets recaps for 10 min', () => {
+    const t = setup()
+    readThrough(t, 3)
+    for (let i = 0; i < 4; i++) {
+      t.leave()
+      t.wait(40)
+      t.come_back()
+      t.wait(5, { input: true })
+    }
+    expect(t.offers()).toHaveLength(1) // 4 × 45 s is under the 3 min gap
+
+    t.outputs.push(...t.layer.answer('i1', 'notNow', t.now))
+    t.wait(200, { input: true })
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers()).toHaveLength(1)
+  })
+})
+
+describe('idle', () => {
+  it('3 min without input: drifted, with a "still with me?" recap', () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(180)
+    expect(t.outputs).toEqual([
+      {
+        type: 'stateChanged',
+        at: T0 + 190_000,
+        state: 'drifted',
+        reason: 'No scrolling, typing or mouse movement for 3 minutes',
+      },
+      {
+        type: 'interventionOffered',
+        at: T0 + 190_000,
+        trigger: 'idle',
+        intervention: {
+          id: 'i1',
+          kind: 'recap',
+          at: T0 + 190_000,
+          paragraphIds: ['p1', 'p2'],
+          whyNow: {
+            detected: 'No scrolling, typing or mouse movement for 3 minutes',
+            threshold: 'After 3 quiet minutes',
+            action: 'A check-in, with a recap of the last 2 paragraphs you read',
+          },
+        },
+      },
+    ])
+    t.clear()
+    t.wait(60)
+    expect(t.outputs).toEqual([]) // reported once
+    t.send({ type: 'activity' })
+    expect(t.states()).toEqual(['focused'])
+  })
+
+  it('2:59 idle, then a key: nothing, and the wait starts again', () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(179)
+    t.send({ type: 'activity' })
+    t.wait(179)
+    t.send({ type: 'activity' })
+    expect(t.outputs).toEqual([])
+  })
+
+  it('scrolling counts as input', () => {
+    const t = setup()
+    t.read('p1')
+    t.wait(170)
+    t.read('p2')
+    t.wait(170)
+    expect(t.outputs).toEqual([])
+  })
+
+  it("doesn't count while the student is on another tab", () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(100)
+    t.leave()
+    t.wait(100)
+    expect(t.states()).toEqual(['drifted'])
+    expect(t.offers()).toEqual([]) // drifted from being away, not idle
+    t.come_back()
+    t.wait(179)
+    expect(t.offers().map((offer) => offer.trigger)).toEqual(['cameBack'])
+  })
+
+  it('a glance away after an idle stretch makes the student focused again', () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(185)
+    t.leave()
+    t.wait(3)
+    t.come_back()
+    expect(t.states()).toEqual(['drifted', 'focused'])
+  })
+})
+
+describe('rereading', () => {
+  it('3 settled scroll-backs to one spot: stuck, with an explanation of that spot', () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 3; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.states()).toEqual(['stuck'])
+    const [offer] = t.offers()
+    expect(offer.trigger).toBe('rereading')
+    expect(offer.intervention).toMatchObject({
+      kind: 'explain',
+      paragraphIds: ['p4'],
+      whyNow: {
+        detected: 'You scrolled back to the same part 3 times in 20 seconds',
+        threshold: 'After 3 scroll-backs to one part within 2 minutes',
+        action: 'A simpler explanation of that paragraph',
+      },
+    })
+  })
+
+  it('habitual scrolling up and down: nothing, as it never settles for 5 s', () => {
+    const t = setup()
+    readThrough(t, 10)
+    for (let i = 0; i < 60; i++) {
+      t.read(`p${2 + (i % 8)}`)
+      t.wait(2, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('going back with the outline or search: never counted', () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 4; i++) {
+      t.read('p3', true)
+      t.wait(20, { input: true })
+      t.read('p8', true)
+      t.wait(5, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('reading on past the furthest point clears the count and ends stuck', () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 2; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+    }
+    t.read('p9')
+    t.read('p4')
+    t.wait(6, { input: true })
+    expect(t.outputs).toEqual([])
+
+    for (let i = 0; i < 2; i++) {
+      t.read('p5')
+      t.wait(6, { input: true })
+      t.read('p4')
+      t.wait(6, { input: true })
+    }
+    expect(t.states()).toEqual(['stuck'])
+    t.read('p10')
+    expect(t.states()).toEqual(['stuck', 'focused'])
+    expect(t.outputs.at(-1)).toMatchObject({ reason: 'Read on past the furthest point' })
+  })
+})
+
+describe('end of section', () => {
+  it('reading on into the next section after 2 min and 3 paragraphs: a quiz on that section', () => {
+    const t = setup()
+    readThrough(t, 5, 25) // 5 paragraphs, 2 min 5 s
+    t.read('p6')
+    expect(t.offers()).toEqual([
+      {
+        type: 'interventionOffered',
+        at: T0 + 125_000,
+        trigger: 'sectionEnd',
+        intervention: {
+          id: 'i1',
+          kind: 'quiz',
+          at: T0 + 125_000,
+          paragraphIds: ['p1', 'p2', 'p3', 'p4', 'p5'],
+          whyNow: {
+            detected: 'You spent 2 minutes 5 seconds on this section and moved on to the next section',
+            threshold: 'After at least 2 minutes and 3 paragraphs in one section',
+            action: 'A short quiz on this section',
+          },
+        },
+      },
+    ])
+  })
+
+  it('names the section by its title', () => {
+    const t = setup()
+    t.read('p6', true)
+    for (const id of ['p7', 'p8', 'p9']) {
+      t.wait(45, { input: true })
+      t.read(id)
+    }
+    t.wait(5, { input: true })
+    t.read('p11')
+    expect(t.offers()[0].intervention.whyNow).toMatchObject({
+      detected: 'You spent 2 minutes 20 seconds on “Method” and moved on to the next section',
+      action: 'A short quiz on “Method”',
+    })
+    expect(t.offers()[0].intervention.paragraphIds).toEqual(['p6', 'p7', 'p8', 'p9', 'p10'])
+  })
+
+  it('no quiz under 2 min, under 3 paragraphs, after a jump, or when going back a section', () => {
+    const quick = setup()
+    readThrough(quick, 5, 20) // 1 min 40 s
+    quick.read('p6')
+    expect(quick.offers()).toEqual([])
+
+    const few = setup()
+    few.read('p1')
+    few.wait(100, { input: true })
+    few.read('p2')
+    few.wait(100, { input: true })
+    few.read('p6')
+    expect(few.offers()).toEqual([])
+
+    const jumped = setup()
+    readThrough(jumped, 5, 30)
+    jumped.read('p6', true)
+    expect(jumped.offers()).toEqual([])
+
+    const back = setup()
+    back.read('p6', true)
+    for (const id of ['p7', 'p8', 'p9']) {
+      back.wait(45, { input: true })
+      back.read(id)
+    }
+    back.read('p5')
+    expect(back.offers()).toEqual([])
+  })
+
+  it("doesn't count paused time as time in the section", () => {
+    const t = setup()
+    readThrough(t, 4, 15) // 1 min
+    t.layer.pause(t.now)
+    t.wait(600)
+    t.layer.resume(t.now)
+    t.read('p4', true)
+    t.wait(30, { input: true })
+    t.read('p5')
+    t.wait(5, { input: true })
+    t.read('p6')
+    expect(t.offers()).toEqual([])
+  })
+})
+
+describe('offers', () => {
+  it('at least 3 min between offers; a newer one replaces an unanswered one, which expires', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    t.wait(60, { input: true })
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers()).toHaveLength(1)
+
+    t.wait(60, { input: true })
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers().map((offer) => offer.intervention.id)).toEqual(['i1', 'i2'])
+    expect(t.answers()).toEqual([
+      { type: 'interventionAnswered', at: t.now, interventionId: 'i1', response: 'expired' },
+    ])
+    expect(t.layer.offer?.id).toBe('i2')
+  })
+
+  it('Not now quiets only that kind for 10 min', () => {
+    const t = setup()
+    readThrough(t, 8)
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.layer.answer('i1', 'notNow', t.now)).toEqual([
+      { type: 'interventionAnswered', at: t.now, interventionId: 'i1', response: 'notNow' },
+    ])
+    expect(t.layer.offer).toBeNull()
+
+    t.wait(200, { input: true })
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers()).toHaveLength(1) // recap still quiet
+
+    for (let i = 0; i < 3; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+    }
+    expect(t.offers().map((offer) => offer.intervention.kind)).toEqual(['recap', 'explain'])
+
+    t.layer.answer('i2', 'accepted', t.now)
+    t.wait(400, { input: true }) // over 10 min since Not now
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers().map((offer) => offer.intervention.kind)).toEqual(['recap', 'explain', 'recap'])
+  })
+
+  it('ignores an answer to an offer that is no longer open', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.layer.answer('i1', 'accepted', t.now)).toHaveLength(1)
+    expect(t.layer.answer('i1', 'notNow', t.now)).toEqual([])
+    expect(t.layer.answer('other', 'accepted', t.now)).toEqual([])
+  })
+
+  it('ending the session expires the open offer', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.layer.end(t.now)).toEqual([{ type: 'interventionAnswered', at: t.now, interventionId: 'i1', response: 'expired' }])
+    t.leave()
+    t.wait(300)
+    expect(t.layer.tick(t.now)).toEqual([])
+  })
+
+  it('a doc with no paragraphs (a scan) never offers', () => {
+    const t = setup([{ id: 's1', title: 'Scanned chapter', titleBox: null, paragraphs: [] }])
+    t.read(null)
+    t.leave()
+    t.wait(45)
+    t.come_back()
+    t.wait(200)
+    expect(t.states()).toEqual(['drifted', 'focused', 'drifted'])
+    expect(t.offers()).toEqual([])
+  })
+
+  it('treats a paragraph id the doc does not have as no paragraph', () => {
+    const t = setup()
+    t.read('p999')
+    t.leave()
+    t.wait(45)
+    t.come_back()
+    expect(t.offers()).toEqual([])
+  })
+})
+
+describe('pause', () => {
+  it('senses and offers nothing while paused, and timers restart on resume', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(8)
+    t.layer.pause(t.now)
+    t.wait(600)
+    t.come_back()
+    t.send({ type: 'activity' })
+    t.read('p1')
+    expect(t.outputs).toEqual([])
+
+    t.layer.resume(t.now)
+    t.wait(179)
+    expect(t.outputs).toEqual([]) // idle counts from the resume
+    t.wait(1)
+    expect(t.states()).toEqual(['drifted'])
+  })
+
+  it('resuming makes the student focused again', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(15)
+    t.layer.pause(t.now)
+    expect(t.layer.resume(t.now + 5000)).toEqual([
+      { type: 'stateChanged', at: t.now + 5000, state: 'focused', reason: 'Session resumed' },
+    ])
+  })
+
+  it("doesn't count a scroll-back as settled while the student is on another tab or app", () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 2; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+    }
+    t.read('p4')
+    t.wait(2, { input: true })
+    t.leave('app')
+    t.wait(8)
+    t.come_back('app')
+    t.wait(10)
+    expect(t.states()).toEqual([])
+    expect(t.offers()).toEqual([])
+  })
+
+  it('forgets rereads from before the pause', () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 2; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+    }
+    t.layer.pause(t.now)
+    t.layer.resume(t.now)
+    t.read('p8', true)
+    t.read('p4')
+    t.wait(6, { input: true })
+    expect(t.outputs).toEqual([])
+  })
+})
+
+describe('formatDuration', () => {
+  it('writes seconds, minutes, or both, in full', () => {
+    expect(formatDuration(45_900)).toBe('45 seconds')
+    expect(formatDuration(1_000)).toBe('1 second')
+    expect(formatDuration(60_000)).toBe('1 minute')
+    expect(formatDuration(180_000)).toBe('3 minutes')
+    expect(formatDuration(130_000)).toBe('2 minutes 10 seconds')
+    expect(formatDuration(61_000)).toBe('1 minute 1 second')
+  })
+})

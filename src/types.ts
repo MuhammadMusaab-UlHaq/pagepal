@@ -78,7 +78,9 @@ export type Signal =
   | { type: 'pageVisibility'; at: EpochMs; visible: boolean } // tab hidden or window minimised
   | { type: 'windowFocus'; at: EpochMs; focused: boolean }    // switched to another app
   | { type: 'activity'; at: EpochMs }                         // key, pointer, wheel or scroll; throttled
-  | { type: 'scroll'; at: EpochMs; visibleParagraphIds: string[]; currentParagraphId: string | null } // current = on the reading line
+  // current = on the reading line. jump: deliberate navigation (outline, search, links, page box, zoom, view
+  // switch), which never counts as rereading.
+  | { type: 'scroll'; at: EpochMs; currentParagraphId: string | null; jump: boolean }
   | { type: 'gaze'; at: EpochMs; onScreen: boolean; paragraphId: string | null }
   | { type: 'headPose'; at: EpochMs; pose: 'facing' | 'turnedAway' | 'noFace' }
 
@@ -92,7 +94,7 @@ export interface WhyNow {
   action: string    // 'Offering a short recap of the last 3 paragraphs'
 }
 
-/** An offer. Its text is written (slot 2) only after the student accepts. */
+/** An offer. Its text is written only after the student accepts. */
 export interface Intervention {
   id: string
   kind: InterventionKind
@@ -117,3 +119,10 @@ export type SessionEvent =
   | { type: 'paused'; at: EpochMs }
   | { type: 'resumed'; at: EpochMs }
   | { type: 'sessionEnded'; at: EpochMs }
+
+/** A study session that hasn't ended, as the server keeps it. Its first event is sessionStarted. */
+export interface OpenSession {
+  id: string
+  docId: string | null // null once its PDF has been removed; the log stays
+  events: SessionEvent[]
+}

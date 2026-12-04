@@ -4,6 +4,8 @@ import type { Box, Section } from '../types.ts'
 
 export interface TextRun { text: string; x: number; y: number; width: number; fontSize: number } // x = left edge, y = baseline; PT
 export interface PageText { runs: TextRun[]; bottom: number; top: number } // page bounds: pdf.js page.view[1] and [3]; PT
+/** A title from the PDF's outline (bookmarks) and the 1-based page it points to. */
+export interface HeadingHint { title: string; page: number }
 
 const FONT_SIZE_STEP_PT = 0.5       // sizes are rounded to this before comparing
 const SAME_LINE_TOLERANCE_EM = 0.5  // baselines this close form one line (keeps super/subscripts in place)
@@ -31,6 +33,8 @@ const PAGE_NUMBER_PATTERNS = [
   /^[-–—] ?\d+ ?[-–—]$/,
   /^[ivxlc]{1,7}$/, // front-matter numbering; capitals are more often words, like "I" or "CV"
 ]
+// "2", "2.", "2.1", "IV." or "A." before a heading, which outline titles often leave out or add.
+const SECTION_NUMBER = /^(\d+(\.\d+)*\.?|[ivxlcdm]+\.|[a-z]\.)\s*/i
 const LIST_MARKER = /^([•◦▪‣–—*\uF0B7-]|\d{1,2}[.)]|[a-z]\))\s/ // \uF0B7: the bullet in Symbol-font lists
 const SENTENCE_END = /[.!?:…]["'”’)\]]*$/
 const WORD_SPLIT_AT_END = /\p{L}[-\u00AD\u2010]$/u
@@ -50,9 +54,14 @@ interface Block {
   size: number
   lineCount: number
   boxes: Box[]
+  hinted: boolean // its only line matches an outline title
 }
 
-export function buildSections(pages: PageText[]): Section[] {
+/**
+ * A line on a hint's page whose text matches the hint's title becomes a heading of its own, even at body size.
+ * Without hints, sections come only from font sizes.
+ */
+export function buildSections(pages: PageText[], headingHints: HeadingHint[] = []): Section[] {
   const linesByPage = pages.map((page, index) => readLines(page.runs, index + 1))
   const candidates = headerAndFooterCandidates(linesByPage, pages)
   // Left out of the body size: on sparse slides, a long, small footer can have more characters than the body text.
@@ -63,13 +72,14 @@ export function buildSections(pages: PageText[]): Section[] {
   // Removed before blocks are built, so a header or page number between two pages can't split a paragraph.
   const keptByPage = removeHeadersAndPageNumbers(linesByPage, candidates, bodySize)
   const lineSpacing = typicalLineSpacing(keptByPage, bodySize)
-  const blocks = buildBlocks(keptByPage.flat(), bodySize, lineSpacing)
+  const hinted = hintedLines(keptByPage, headingHints)
+  const blocks = buildBlocks(keptByPage.flat(), bodySize, lineSpacing, hinted)
 
   const sections: Section[] = []
   let paragraphCount = 0
   for (const block of blocks) {
     if (!/[\p{L}\p{N}]/u.test(block.text)) continue
-    if (isHeading(block, bodySize)) {
+    if (block.hinted || isHeading(block, bodySize)) {
       sections.push({ id: `s${sections.length + 1}`, title: block.text, titleBox: block.boxes[0], paragraphs: [] })
       continue
     }
@@ -201,13 +211,32 @@ function typicalLineSpacing(linesByPage: Line[][], bodySize: number): number {
   return drops[Math.floor((drops.length - 1) / 2)]
 }
 
-function buildBlocks(lines: Line[], bodySize: number, lineSpacing: number): Block[] {
+/** For each hint, the first line on its page with the same title. */
+function hintedLines(linesByPage: Line[][], hints: HeadingHint[]): Set<Line> {
+  const hinted = new Set<Line>()
+  for (const hint of hints) {
+    const title = headingKey(hint.title)
+    if (!/\p{L}/u.test(title)) continue
+    const line = linesByPage[hint.page - 1]?.find((candidate) => !hinted.has(candidate) && headingKey(candidate.text) === title)
+    if (line) hinted.add(line)
+  }
+  return hinted
+}
+
+/** Ignores case, extra spaces and leading section numbers. */
+function headingKey(text: string): string {
+  return text.trim().replace(SECTION_NUMBER, '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function buildBlocks(lines: Line[], bodySize: number, lineSpacing: number, hinted: Set<Line>): Block[] {
   const blocks: Block[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     const box = lineBox(line)
-    if (i === 0 || startsBlock(line, lines[i - 1], bodySize, lineSpacing)) {
-      blocks.push({ text: line.text, size: line.size, lineCount: 1, boxes: [box] })
+    // A hinted line is a block on its own, so it can split the paragraph it sat in.
+    const aroundHint = i > 0 && (hinted.has(line) || hinted.has(lines[i - 1]))
+    if (i === 0 || aroundHint || startsBlock(line, lines[i - 1], bodySize, lineSpacing)) {
+      blocks.push({ text: line.text, size: line.size, lineCount: 1, boxes: [box], hinted: hinted.has(line) })
     } else {
       const block = blocks[blocks.length - 1]
       block.text = joinLines(block.text, line.text)

@@ -28,10 +28,17 @@ export interface PdfEvents {
   onLocationChange: (location: PdfLocation) => void
   onFindResult: (result: FindResult) => void
   onRenderError: (error: unknown) => void
+  /**
+   * Sent just before the view moves on purpose: to a page, a place, an outline item or link, a search match,
+   * or by zooming or a new width. Not for Previous and Next page, which are ordinary reading.
+   */
+  onJump: () => void
 }
 
 export interface PdfControls {
   goToPage: (pageNumber: number) => void
+  /** Previous or Next page: like goToPage, but ordinary reading rather than a jump. */
+  turnPage: (pageNumber: number) => void
   /** Scrolls to `location` at the current zoom; `location.zoom` is ignored. */
   goToLocation: (location: PdfLocation) => void
   /** A destination from the PDF's own outline. */
@@ -94,9 +101,12 @@ export async function showPdf(
   const viewer = new PDFViewer(options)
   linkService.setViewer(viewer)
 
+  let ready = false // the pages show at their start place
+
   // pdf.js's own resize observer doesn't fit the pages to a new width or draw pages that newly come into view.
   let width = container.offsetWidth
   const resizeObserver = new ResizeObserver(() => {
+    if (ready && container.offsetWidth !== width) events.onJump()
     if (container.offsetWidth !== width && viewer.currentScaleValue === FIT_WIDTH) viewer.currentScaleValue = FIT_WIDTH
     width = container.offsetWidth
     viewer.update()
@@ -125,6 +135,7 @@ export async function showPdf(
       const pageIndex =
         typeof target === 'object' && target !== null ? await pdfDocument.getPageIndex(target as PageRef) : target
       if (!destArray || typeof pageIndex !== 'number' || signal.aborted) return
+      events.onJump()
       // ignoreDestinationZoom keeps the student's zoom when a link or outline item carries its own.
       viewer.scrollPageIntoView({ pageNumber: pageIndex + 1, destArray, ignoreDestinationZoom: true })
       container.focus({ preventScroll: true })
@@ -134,7 +145,6 @@ export async function showPdf(
   }
   linkService.goToDestination = goToDestination
 
-  let ready = false
   const currentZoom = (): Zoom => (viewer.currentScaleValue === FIT_WIDTH ? FIT_WIDTH : viewer.currentScale)
   const zoomState = (): ZoomState => ({ scale: viewer.currentScale })
 
@@ -188,12 +198,16 @@ export async function showPdf(
   )
 
   let findState: FindResult['state'] = 'found'
+  let searching = false // pdf.js also sends FOUND after the search bar closes, which goes nowhere
   eventBus.on(
     'updatefindcontrolstate',
     ({ state, matchesCount }: { state: number; matchesCount: MatchesCount }) => {
       if (state === FindState.PENDING) findState = 'pending'
       else if (state === FindState.NOT_FOUND) findState = 'notFound'
-      else findState = 'found' // FOUND, or WRAPPED round the end of the PDF
+      else {
+        findState = 'found' // FOUND, or WRAPPED round the end of the PDF
+        if (searching) events.onJump() // pdf.js goes to the match's page straight after this
+      }
       events.onFindResult({ state: findState, ...matchesCount })
     },
     { signal },
@@ -209,6 +223,13 @@ export async function showPdf(
     eventBus.on('pagesloaded', () => resolve(), { signal, once: true })
     signal.addEventListener('abort', () => reject(signal.reason), { once: true })
   })
+  // pdf.js scrolls a match into place once its page's text is drawn, which can be a while after it went to the page.
+  const scrollMatchIntoView = findController.scrollMatchIntoView.bind(findController)
+  findController.scrollMatchIntoView = (match) => {
+    events.onJump()
+    scrollMatchIntoView(match)
+  }
+
   viewer.setDocument(pdfDocument)
   linkService.setDocument(pdfDocument, null)
   // When pdf.js can't set up the pages it logs why and never sends pagesloaded; this promise fails instead.
@@ -230,26 +251,37 @@ export async function showPdf(
 
   function zoomTo(scale: number) {
     const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale))
-    if (clamped !== viewer.currentScale) viewer.currentScale = clamped
+    if (clamped === viewer.currentScale) return
+    events.onJump()
+    viewer.currentScale = clamped
   }
 
   return {
     goToPage: (pageNumber) => {
+      events.onJump()
       viewer.currentPageNumber = pageNumber
     },
-    goToLocation: ({ pageNumber, left, top }) =>
+    turnPage: (pageNumber) => {
+      viewer.currentPageNumber = pageNumber
+    },
+    goToLocation: ({ pageNumber, left, top }) => {
+      events.onJump()
       viewer.scrollPageIntoView({
         pageNumber,
         destArray: [null, { name: 'XYZ' }, left, top, null],
         allowNegativeOffset: true,
-      }),
+      })
+    },
     goToDestination: (dest) => void goToDestination(dest),
     zoomIn: () => zoomTo(viewer.currentScale * ZOOM_STEP),
     zoomOut: () => zoomTo(viewer.currentScale / ZOOM_STEP),
     fitWidth: () => {
+      if (viewer.currentScaleValue === FIT_WIDTH) return
+      events.onJump()
       viewer.currentScaleValue = FIT_WIDTH
     },
-    find: (query, { again, previous }) =>
+    find: (query, { again, previous }) => {
+      searching = true
       eventBus.dispatch('find', {
         source: null,
         type: again ? 'again' : '', // '' starts a new search, after a short pause for more typing
@@ -259,7 +291,11 @@ export async function showPdf(
         highlightAll: true,
         findPrevious: previous,
         matchDiacritics: false,
-      }),
-    closeFind: () => eventBus.dispatch('findbarclose', { source: null }),
+      })
+    },
+    closeFind: () => {
+      searching = false
+      eventBus.dispatch('findbarclose', { source: null })
+    },
   }
 }

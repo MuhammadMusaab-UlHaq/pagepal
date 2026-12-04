@@ -1,9 +1,9 @@
 // Browser only: reads a PDF with pdf.js. Finds its text, for Text view and the buddy, and draws the top of
 // its first page for the library.
-import type { PDFPageProxy } from 'pdfjs-dist'
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { MAX_DOC_NAME_CHARS, MAX_PDF_BYTES } from '../limits.ts'
 import type { NewDoc } from '../types.ts'
-import { buildSections, type PageText, type TextRun } from './buildSections.ts'
+import { buildSections, type HeadingHint, type PageText, type TextRun } from './buildSections.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from './pdfjs.ts'
 
 const ROTATION_TOLERANCE_PT = 1e-3
@@ -11,6 +11,14 @@ const THUMBNAIL_WIDTH_PX = 600
 // Pages up to A4's shape fit whole; a taller first page is cut at the bottom, which keeps the JPEG small.
 const THUMBNAIL_MAX_HEIGHT_PX = 900
 const THUMBNAIL_JPEG_QUALITY = 0.85
+
+type PageRef = Parameters<PDFDocumentProxy['getPageIndex']>[0] // pdf.js's reference to a page in the file
+
+interface OutlineNode {
+  title: string
+  dest: string | unknown[] | null
+  items: OutlineNode[]
+}
 
 export type ReadFailure = 'notPdf' | 'tooLarge' | 'password' | 'unreadable'
 
@@ -30,6 +38,7 @@ export async function readPdf(file: File): Promise<Omit<NewDoc, 'pdf'>> {
   const pdfjs = await loadPdfjs()
   const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), ...PDFJS_DOCUMENT_OPTIONS })
   const pages: PageText[] = []
+  let headingHints: HeadingHint[] = []
   let thumbnail: string | null = null
   try {
     const pdf = await task.promise
@@ -47,6 +56,7 @@ export async function readPdf(file: File): Promise<Omit<NewDoc, 'pdf'>> {
       }
       pages.push({ runs, bottom: page.view[1], top: page.view[3] })
     }
+    headingHints = await readHeadingHints(pdf)
   } catch (error) {
     if (error instanceof pdfjs.PasswordException) throw new PdfReadError('password')
     console.warn(error)
@@ -57,8 +67,35 @@ export async function readPdf(file: File): Promise<Omit<NewDoc, 'pdf'>> {
   return {
     name: (file.name.replace(/\.pdf$/i, '') || 'Untitled PDF').slice(0, MAX_DOC_NAME_CHARS), // the server refuses longer names
     pageCount: pages.length,
-    sections: buildSections(pages),
+    sections: buildSections(pages, headingHints),
     thumbnail,
+  }
+}
+
+/** The outline's titles, nested ones included, each with the page it points to. Items that fail are left out. */
+async function readHeadingHints(pdf: PDFDocumentProxy): Promise<HeadingHint[]> {
+  const outline: OutlineNode[] = (await pdf.getOutline().catch(() => null)) ?? []
+  const hints: HeadingHint[] = []
+  const visit = async (items: OutlineNode[]) => {
+    for (const item of items) {
+      const page = await destinationPage(pdf, item.dest)
+      if (page !== null) hints.push({ title: item.title, page })
+      await visit(item.items)
+    }
+  }
+  await visit(outline)
+  return hints
+}
+
+/** The 1-based page a destination points to, or null (a web link, or a page the PDF doesn't have). */
+async function destinationPage(pdf: PDFDocumentProxy, dest: OutlineNode['dest']): Promise<number | null> {
+  try {
+    const destArray = typeof dest === 'string' ? await pdf.getDestination(dest) : dest
+    const target: unknown = destArray?.[0] // the page: a reference to it, or its index
+    const pageIndex = typeof target === 'object' && target !== null ? await pdf.getPageIndex(target as PageRef) : target
+    return typeof pageIndex === 'number' && Number.isInteger(pageIndex) ? pageIndex + 1 : null
+  } catch {
+    return null
   }
 }
 

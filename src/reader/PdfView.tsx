@@ -14,6 +14,7 @@ interface PdfViewProps {
   onZoomChange: (zoom: ZoomState) => void
   onLocationChange: (location: PdfLocation) => void
   onFindResult: (result: FindResult) => void
+  onJump: () => void
 }
 
 /** The PDF's real pages. pdf.js fills the div, so React renders nothing into it. */
@@ -24,6 +25,7 @@ export function PdfView({ pdfDocument, start, label, pagesRef, ...handlers }: Pd
   const zoomChanged = useEffectEvent(handlers.onZoomChange)
   const locationChanged = useEffectEvent(handlers.onLocationChange)
   const findResultCame = useEffectEvent(handlers.onFindResult)
+  const jumped = useEffectEvent(handlers.onJump)
 
   // A layout effect, so the viewer lets go of the document before ReaderScreen's effect destroys it: when the
   // reader closes, React runs every layout effect's cleanup before any other effect's.
@@ -37,6 +39,7 @@ export function PdfView({ pdfDocument, start, label, pagesRef, ...handlers }: Pd
       onLocationChange: (location) => locationChanged(location),
       onFindResult: (result) => findResultCame(result),
       onRenderError: () => fail(), // pdf.js has already logged it
+      onJump: () => jumped(),
     }
     showPdf(container, pdfDocument, start, events, controller.signal).then(
       (controls) => {

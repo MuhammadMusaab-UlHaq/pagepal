@@ -40,6 +40,8 @@ npm start
 
 Accounts, PDFs and reading positions are stored in `data/pagepal.db` in this folder. The server only listens on this laptop, so nothing else on the network can reach it.
 
+A study session (from Start session to End session) keeps a log in the same account: each change of state with its reason (for example "On another tab or app for 10 seconds"), what the buddy offered and why, your answer to each offer, and when you paused and resumed. It stays in your account on this laptop. It never includes the paragraphs of your PDF or anything from the camera, though a section's title can appear in the reason for a quiz offer.
+
 To start over, stop PagePal and delete the `data/` folder. That is also the only way back into an account whose password was forgotten; you can also just create a new account. After a user study, delete `data/` so that no participant's PDFs or reading positions stay on the laptop.
 
 ## Scripts

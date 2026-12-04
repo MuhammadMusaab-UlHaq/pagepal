@@ -128,6 +128,19 @@ export function ZoomInIcon() {
   )
 }
 
+/** Two arrows pointing out to two upright lines */
+export function FitWidthIcon() {
+  return (
+    <Icon>
+      <path d="M3 5v14" />
+      <path d="M21 5v14" />
+      <path d="M7 12h10" />
+      <path d="m10 9-3 3 3 3" />
+      <path d="m14 9 3 3-3 3" />
+    </Icon>
+  )
+}
+
 /** A cross */
 export function CloseIcon() {
   return (

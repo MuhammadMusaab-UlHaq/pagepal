@@ -1,0 +1,346 @@
+// The context layer: fixed rules that turn Signals into an AttentionState and decide when to offer help.
+// Plain TypeScript with no DOM; the caller passes in the time, so tests can run on a fake clock. Every call
+// returns what came of it, in order, for the session to log and show.
+import { MAX_INTERVENTION_PARAGRAPHS } from '../limits.ts'
+import type {
+  AttentionState,
+  EpochMs,
+  Intervention,
+  InterventionKind,
+  Section,
+  SessionEvent,
+  Signal,
+  WhyNow,
+} from '../types.ts'
+import { RereadTracker, type RereadSpot } from './rereading.ts'
+import {
+  AWAY_AFTER_S,
+  IDLE_CHECK_S,
+  NOT_NOW_QUIET_S,
+  OFFER_GAP_S,
+  QUIZ_MIN_PARAGRAPHS,
+  QUIZ_MIN_SECTION_S,
+  RECAP_AFTER_AWAY_S,
+  RECAP_PARAGRAPHS,
+  REREAD_COUNT,
+  REREAD_WINDOW_S,
+  SIGNAL_PERSIST_S,
+} from './thresholds.ts'
+
+const SECTION_TITLE_MAX_CHARS = 80 // keeps "why now" under the server's limit
+
+/** What made an offer, so the buddy can word its ask ("Welcome back" or "Still with me?"). */
+export type OfferTrigger = 'cameBack' | 'idle' | 'rereading' | 'sectionEnd'
+
+export type LayerOutput =
+  | Extract<SessionEvent, { type: 'stateChanged' }>
+  | { type: 'interventionOffered'; at: EpochMs; intervention: Intervention; trigger: OfferTrigger }
+  | Extract<SessionEvent, { type: 'interventionAnswered' }> // 'expired' from the layer, or the student's answer
+
+interface SectionVisit {
+  sectionIndex: number
+  enteredAt: EpochMs
+  pausedMsAtEntry: number
+  seen: Set<number> // paragraph indexes that were current
+}
+
+export class ContextLayer {
+  private readonly sections: Section[]
+  private readonly paragraphIds: string[]        // reading order
+  private readonly sectionOfParagraph: number[]  // by paragraph index
+  private readonly indexById = new Map<string, number>()
+  private readonly makeId: () => string
+  private readonly rereading = new RereadTracker()
+
+  private state: AttentionState = 'focused'
+  private paused = false
+  private pausedAt: EpochMs = 0
+  private pausedMs = 0
+  private hidden = false
+  private blurred = false
+  private elsewhereSince: EpochMs | null = null
+  private elsewhereLevel: 'none' | 'drifted' | 'away' = 'none'
+  private leftAtIndex: number | null = null
+  private lastInputAt: EpochMs
+  private idleReported = false
+  private currentIndex: number | null = null
+  private visit: SectionVisit | null = null
+  private openOffer: Intervention | null = null
+  private lastOfferAt: EpochMs | null = null
+  private quietUntil = new Map<InterventionKind, EpochMs>()
+
+  /** `makeId` gives each offer its id. */
+  constructor(sections: Section[], { now, makeId }: { now: EpochMs; makeId: () => string }) {
+    this.sections = sections
+    this.paragraphIds = []
+    this.sectionOfParagraph = []
+    sections.forEach((section, sectionIndex) => {
+      for (const paragraph of section.paragraphs) {
+        this.indexById.set(paragraph.id, this.paragraphIds.length)
+        this.paragraphIds.push(paragraph.id)
+        this.sectionOfParagraph.push(sectionIndex)
+      }
+    })
+    this.makeId = makeId
+    this.lastInputAt = now
+  }
+
+  get currentState(): AttentionState {
+    return this.state
+  }
+
+  /** The offer still waiting for an answer, if any. */
+  get offer(): Intervention | null {
+    return this.openOffer
+  }
+
+  signal(signal: Signal): LayerOutput[] {
+    const out: LayerOutput[] = []
+    if (this.paused) return out
+    switch (signal.type) {
+      case 'pageVisibility':
+        this.hidden = !signal.visible
+        this.elsewhereChanged(signal.at, out)
+        break
+      case 'windowFocus':
+        this.blurred = !signal.focused
+        this.elsewhereChanged(signal.at, out)
+        break
+      case 'activity':
+        this.input(signal.at, out)
+        break
+      case 'scroll':
+        this.input(signal.at, out)
+        this.paragraphChanged(signal.currentParagraphId, signal.jump, signal.at, out)
+        break
+      case 'gaze':
+      case 'headPose':
+        break // the camera comes in phase 3
+    }
+    return out
+  }
+
+  /** Call about once a second while the session runs. */
+  tick(now: EpochMs): LayerOutput[] {
+    const out: LayerOutput[] = []
+    if (this.paused) return out
+    this.checkElsewhere(now, out)
+    if (this.elsewhereSince === null && !this.idleReported && now - this.lastInputAt >= IDLE_CHECK_S * 1000) {
+      this.idleReported = true
+      const idle = formatDuration(IDLE_CHECK_S * 1000)
+      this.setState('drifted', `No scrolling, typing or mouse movement for ${idle}`, now, out)
+      const ids = this.recapIds(this.currentIndex)
+      this.tryOffer('recap', 'idle', ids, now, out, {
+        detected: `No scrolling, typing or mouse movement for ${idle}`,
+        threshold: `After ${idle.replace(/^(\d+) /, '$1 quiet ')}`, // "After 3 quiet minutes"
+        action: `A check-in, with a recap of ${lastParagraphs(ids.length)}`,
+      })
+    }
+    const spot = this.rereading.tick(now)
+    if (spot) this.stuck(spot, now, out)
+    return out
+  }
+
+  /** Nothing is sensed or offered until resume. An open offer stays open. */
+  pause(now: EpochMs): LayerOutput[] {
+    if (!this.paused) {
+      this.paused = true
+      this.pausedAt = now
+    }
+    return []
+  }
+
+  /** Timers restart: being elsewhere, idle, and rereading. The next paragraph reported becomes the furthest. */
+  resume(now: EpochMs): LayerOutput[] {
+    const out: LayerOutput[] = []
+    if (!this.paused) return out
+    this.paused = false
+    this.pausedMs += now - this.pausedAt
+    this.hidden = false
+    this.blurred = false
+    this.elsewhereSince = null
+    this.elsewhereLevel = 'none'
+    this.lastInputAt = now
+    this.idleReported = false
+    this.rereading.reset()
+    this.setState('focused', 'Session resumed', now, out)
+    return out
+  }
+
+  /** The student's answer to the open offer. Ignored for any other id. */
+  answer(interventionId: string, response: 'accepted' | 'notNow', now: EpochMs): LayerOutput[] {
+    const offer = this.openOffer
+    if (!offer || offer.id !== interventionId) return []
+    if (response === 'notNow') this.quietUntil.set(offer.kind, now + NOT_NOW_QUIET_S * 1000)
+    this.openOffer = null
+    return [{ type: 'interventionAnswered', at: now, interventionId, response }]
+  }
+
+  /** The session ended: an open offer expires. */
+  end(now: EpochMs): LayerOutput[] {
+    const out: LayerOutput[] = []
+    this.expireOffer(now, out)
+    this.paused = true
+    return out
+  }
+
+  private elsewhereChanged(at: EpochMs, out: LayerOutput[]): void {
+    const elsewhere = this.hidden || this.blurred
+    if (elsewhere && this.elsewhereSince === null) {
+      this.elsewhereSince = at
+      this.leftAtIndex = this.currentIndex
+      this.rereading.interrupt()
+      return
+    }
+    if (elsewhere || this.elsewhereSince === null) return
+
+    // Back. Thresholds crossed since the last tick count first.
+    this.checkElsewhere(at, out)
+    const goneMs = at - this.elsewhereSince
+    this.elsewhereSince = null
+    this.elsewhereLevel = 'none'
+    this.lastInputAt = at
+    if (goneMs < SIGNAL_PERSIST_S * 1000) {
+      this.input(at, out) // a short glance away after an idle stretch still means the student is here
+      return
+    }
+    this.idleReported = false
+    this.setState('focused', `Back after ${formatDuration(goneMs)} on another tab or app`, at, out)
+    if (goneMs < RECAP_AFTER_AWAY_S * 1000) return
+    const ids = this.recapIds(this.leftAtIndex)
+    this.tryOffer('recap', 'cameBack', ids, at, out, {
+      detected: `You were on another tab or app for ${formatDuration(goneMs)}`,
+      threshold: `After ${formatDuration(RECAP_AFTER_AWAY_S * 1000)} away`,
+      action: `A recap of ${lastParagraphs(ids.length)} before you left`,
+    })
+  }
+
+  /** Stamped when each threshold was crossed, which can be well before `now` if ticks were held up. */
+  private checkElsewhere(now: EpochMs, out: LayerOutput[]): void {
+    if (this.elsewhereSince === null) return
+    const driftedAt = this.elsewhereSince + SIGNAL_PERSIST_S * 1000
+    const awayAt = this.elsewhereSince + AWAY_AFTER_S * 1000
+    if (this.elsewhereLevel === 'none' && now >= driftedAt) {
+      this.elsewhereLevel = 'drifted'
+      this.setState('drifted', `On another tab or app for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`, driftedAt, out)
+    }
+    if (this.elsewhereLevel === 'drifted' && now >= awayAt) {
+      this.elsewhereLevel = 'away'
+      this.setState('away', `On another tab or app for ${formatDuration(AWAY_AFTER_S * 1000)}`, awayAt, out)
+    }
+  }
+
+  private input(at: EpochMs, out: LayerOutput[]): void {
+    this.lastInputAt = at
+    if (this.idleReported && this.elsewhereSince === null) {
+      this.idleReported = false
+      this.setState('focused', 'Scrolled, typed or moved the mouse again after being idle', at, out)
+    }
+  }
+
+  private paragraphChanged(id: string | null, jump: boolean, at: EpochMs, out: LayerOutput[]): void {
+    const index = id === null ? null : (this.indexById.get(id) ?? null)
+    if (index === this.currentIndex && !jump) return
+    this.currentIndex = index
+
+    const furthestBefore = this.rereading.furthest
+    const spot = this.rereading.paragraphChanged(index, jump, at)
+    if (spot) this.stuck(spot, at, out)
+    else if (this.state === 'stuck' && index !== null) {
+      if (jump) this.setState('focused', 'Moved to another part of the PDF', at, out)
+      else if (furthestBefore !== null && index > furthestBefore) this.setState('focused', 'Read on past the furthest point', at, out)
+    }
+
+    if (index === null) return
+    const sectionIndex = this.sectionOfParagraph[index]
+    if (this.visit && this.visit.sectionIndex !== sectionIndex) {
+      if (!jump && sectionIndex > this.visit.sectionIndex) this.sectionEnded(this.visit, at, out)
+      this.visit = null
+    }
+    this.visit ??= { sectionIndex, enteredAt: at, pausedMsAtEntry: this.pausedMs, seen: new Set() }
+    this.visit.seen.add(index)
+  }
+
+  private stuck(spot: RereadSpot, at: EpochMs, out: LayerOutput[]): void {
+    const over = formatDuration(at - spot.firstAt)
+    this.setState('stuck', `Scrolled back to the same spot ${spot.count} times in ${over}`, at, out)
+    const ids = spot.indexes.map((index) => this.paragraphIds[index])
+    this.tryOffer('explain', 'rereading', ids, at, out, {
+      detected: `You scrolled back to the same part ${spot.count} times in ${over}`,
+      threshold: `After ${REREAD_COUNT} scroll-backs to one part within ${formatDuration(REREAD_WINDOW_S * 1000)}`,
+      action: `A simpler explanation of ${ids.length === 1 ? 'that paragraph' : `those ${ids.length} paragraphs`}`,
+    })
+  }
+
+  private sectionEnded(visit: SectionVisit, at: EpochMs, out: LayerOutput[]): void {
+    const spentMs = at - visit.enteredAt - (this.pausedMs - visit.pausedMsAtEntry)
+    if (spentMs < QUIZ_MIN_SECTION_S * 1000 || visit.seen.size < QUIZ_MIN_PARAGRAPHS) return
+    const section = this.sections[visit.sectionIndex]
+    const name = section.title === null ? 'this section' : `“${shorten(section.title, SECTION_TITLE_MAX_CHARS)}”`
+    // A very long section is quizzed on its start; the server takes at most this many paragraphs per offer.
+    const ids = section.paragraphs.slice(0, MAX_INTERVENTION_PARAGRAPHS).map((paragraph) => paragraph.id)
+    this.tryOffer('quiz', 'sectionEnd', ids, at, out, {
+      detected: `You spent ${formatDuration(spentMs)} on ${name} and moved on to the next section`,
+      threshold: `After at least ${formatDuration(QUIZ_MIN_SECTION_S * 1000)} and ${QUIZ_MIN_PARAGRAPHS} paragraphs in one section`,
+      action: `A short quiz on ${name}`,
+    })
+  }
+
+  /** The paragraph at `index` and the ones just before it, reading order; none without a paragraph. */
+  private recapIds(index: number | null): string[] {
+    if (index === null) return []
+    return this.paragraphIds.slice(Math.max(0, index - RECAP_PARAGRAPHS + 1), index + 1)
+  }
+
+  private tryOffer(
+    kind: InterventionKind,
+    trigger: OfferTrigger,
+    paragraphIds: string[],
+    at: EpochMs,
+    out: LayerOutput[],
+    whyNow: WhyNow,
+  ): void {
+    // No paragraph to talk about (for example a scan, which has no text): nothing to offer.
+    if (paragraphIds.length === 0) return
+    if (this.lastOfferAt !== null && at - this.lastOfferAt < OFFER_GAP_S * 1000) return
+    if (at < (this.quietUntil.get(kind) ?? 0)) return
+    this.expireOffer(at, out)
+    const intervention: Intervention = { id: this.makeId(), kind, at, paragraphIds, whyNow }
+    this.openOffer = intervention
+    this.lastOfferAt = at
+    out.push({ type: 'interventionOffered', at, intervention, trigger })
+  }
+
+  private expireOffer(at: EpochMs, out: LayerOutput[]): void {
+    if (!this.openOffer) return
+    out.push({ type: 'interventionAnswered', at, interventionId: this.openOffer.id, response: 'expired' })
+    this.openOffer = null
+  }
+
+  private setState(state: AttentionState, reason: string, at: EpochMs, out: LayerOutput[]): void {
+    if (state === this.state) return
+    this.state = state
+    out.push({ type: 'stateChanged', at, state, reason })
+  }
+}
+
+/** '45 seconds', '1 minute', '2 minutes 10 seconds'. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.floor(ms / 1000)
+  if (seconds < 60) return plural(seconds, 'second')
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest === 0 ? plural(minutes, 'minute') : `${plural(minutes, 'minute')} ${plural(rest, 'second')}`
+}
+
+function plural(count: number, unit: string): string {
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
+function lastParagraphs(count: number): string {
+  return count === 1 ? 'the last paragraph you read' : `the last ${count} paragraphs you read`
+}
+
+function shorten(text: string, maxChars: number): string {
+  return text.length <= maxChars ? text : `${text.slice(0, maxChars - 1).trimEnd()}…`
+}

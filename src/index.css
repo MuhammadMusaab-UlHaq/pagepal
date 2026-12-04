@@ -399,6 +399,21 @@ dialog p {
   overflow-wrap: anywhere;
 }
 
+/* On short windows the pages keep as much height as they can */
+@media (max-height: 700px) {
+  .reader-layout {
+    padding: 0.75rem;
+  }
+
+  .reader-main {
+    gap: 0.5rem;
+  }
+
+  .reader-title {
+    font-size: 1.375rem;
+  }
+}
+
 .page-area {
   position: relative;
   flex: 1;
@@ -566,13 +581,43 @@ dialog p {
   font-variant-numeric: tabular-nums;
 }
 
+/* The camera's status and the session buttons, together at the right end of the bar */
+.bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 1rem;
+  margin-left: auto;
+}
+
 /* A status, not a control, so it has no fill or button shape */
 .camera-chip {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  margin: 0 0 0 auto;
+  margin: 0;
   color: var(--muted);
+}
+
+/* Room for the widest pair, Resume and End session, so a new label or the second button showing never moves
+   anything else in the bar. The wide gap keeps End session from being hit instead of Pause. */
+.session-controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1.5rem;
+  min-width: 14em;
+}
+
+/* After the bar's quiet border: Start session is the one filled button in the bar */
+.control-bar button.primary {
+  border-color: var(--accent);
+}
+
+/* At the bar's right end the reason opens leftwards, so it stays on screen */
+.session-controls .tip {
+  right: 0;
+  left: auto;
 }
 
 /* The reason a control is off, shown on hover and on keyboard focus. */
@@ -726,6 +771,63 @@ a.outline-item {
 
 .messages p {
   margin: 0 0 1rem;
+}
+
+/* The buddy's offer. System notices below it are plain tinted text; this is the one card with a border. */
+.offer-card {
+  margin: 0 0 1rem;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.75rem;
+}
+
+.offer-label {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.offer-ask {
+  font-weight: 600;
+}
+
+.why-now {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.why-now dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.why-now dd {
+  margin: 0 0 0.5rem;
+}
+
+.offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+/* The right column is at its narrowest here, so the card keeps more of it for text */
+@media (max-width: 1100px) {
+  .messages {
+    padding: 1rem;
+  }
+
+  .offer-card {
+    padding: 0.75rem 1rem;
+  }
+}
+
+/* Marked as a stand-in, so nobody in the study takes it for the buddy's answer */
+.offer-placeholder {
+  padding: 0.75rem 1rem;
+  border: 2px dashed var(--muted);
+  border-radius: 0.5rem;
 }
 
 /* The reader's loading and error messages, a card at the top of the space beside the rail */

@@ -1,6 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { ApiError, getDoc, getDocFile, UNREACHABLE_MESSAGE } from '../api.ts'
+import * as session from '../attention/session.ts'
 import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
@@ -10,10 +11,18 @@ import { FindBar } from '../reader/FindBar.tsx'
 import { OutlinePanel, type OutlineItem } from '../reader/OutlinePanel.tsx'
 import { PdfView } from '../reader/PdfView.tsx'
 import { savePositionNow, savePositionSoon } from '../reader/positionSaver.ts'
-import { TextView } from '../reader/TextView.tsx'
+import { SessionControls } from '../reader/SessionControls.tsx'
+import { TextView, type TextStart } from '../reader/TextView.tsx'
+import { useSession } from '../reader/useSession.ts'
 import { placeToReturnTo, type Place, type ViewSwitch } from '../reader/viewSwitch.ts'
 import { LIBRARY_PATH, navigate } from '../router.ts'
-import type { Box, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
+import type { Box, EpochMs, InterventionKind, Paragraph, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
+
+/**
+ * How long deliberate navigation waits for the paragraph change it causes. A jump that lands on the paragraph
+ * already being read causes none, and the student's next real scroll mustn't count as a jump instead.
+ */
+const JUMP_REPORT_WAIT_MS = 1000
 
 interface ReaderScreenProps {
   docId: string
@@ -159,7 +168,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const hasText = doc.sections.some((section) => section.paragraphs.length > 0)
   const [view, setView] = useState<'pdf' | 'text'>(position?.view === 'text' && hasText ? 'text' : 'pdf')
   const [pdfStart, setPdfStart] = useState(position?.view === 'pdf' ? position.location : null)
-  const [textStart, setTextStart] = useState(position?.view === 'text' ? position.paragraphId : null)
+  const [textStart, setTextStart] = useState<TextStart | null>(
+    position?.view === 'text' ? { paragraphId: position.paragraphId } : null,
+  )
   const [controls, setControls] = useState<PdfControls | null>(null) // null until the pages show
   const [pageNumber, setPageNumber] = useState(pdfStart?.pageNumber ?? 1)
   const [zoom, setZoom] = useState<ZoomState | null>(null)
@@ -167,8 +178,18 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [findOpen, setFindOpen] = useState(false)
   const [findResult, setFindResult] = useState<FindResult | null>(null)
   const [saveFailing, setSaveFailing] = useState(false)
+  const [startFailing, setStartFailing] = useState(false)
+  // The offer said Yes to, until the next or Close
+  const [accepted, setAccepted] = useState<{ kind: InterventionKind; at: EpochMs } | null>(null)
+  const [notNow, setNotNow] = useState<InterventionKind | null>(null) // until the next offer or a change of session
+  const sessionNow = useSession()
+  const readerGone = useRef(new AbortController()) // aborted when the reader closes
   const lastLocation = useRef(pdfStart) // the PDF view's latest place, carried into Text view
-  const lastParagraphId = useRef(textStart) // Text view's latest paragraph, carried into the PDF view
+  const lastParagraphId = useRef(textStart?.paragraphId ?? null) // Text view's latest paragraph, carried into the PDF view
+  // Feeds the session's rereading and end-of-section rules. undefined until the view showing now first reports.
+  const reportedParagraphId = useRef<string | null | undefined>(undefined)
+  const nextChangeIsJump = useRef(true) // opening the PDF lands somewhere, as a jump does
+  const jumpExpiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The PDF view's zoom. Text view keeps it, and saves it with its own place, for when the pages show again.
   const pdfZoom = useRef<Zoom>(position?.view === 'text' ? position.zoom : (pdfStart?.zoom ?? 'page-width'))
   const lastSwitch = useRef<ViewSwitch | null>(null)
@@ -199,10 +220,47 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     }
   }, [])
 
+  // An open session comes back paused. Leaving the reader pauses this PDF's session.
+  useEffect(() => {
+    const gone = new AbortController()
+    readerGone.current = gone
+    // If the server can't be asked, Start session still works: it ends whatever session is open there.
+    session.loadOpenSession().catch(() => {})
+    return () => {
+      gone.abort()
+      clearTimeout(jumpExpiry.current)
+      const { status, docId } = session.getSnapshot()
+      if (status === 'running' && docId === doc.id) session.pause()
+      session.readerClosed()
+    }
+  }, [doc.id])
+
+  // A new offer takes the place of the last one's placeholder, or of "not now".
+  useEffect(() => {
+    let lastStatus = session.getSnapshot().status
+    return session.subscribe(() => {
+      const { offer, status } = session.getSnapshot()
+      if (offer) {
+        setAccepted(null)
+        setNotNow(null)
+      }
+      if (status !== lastStatus) {
+        lastStatus = status
+        setNotNow(null)
+      }
+    })
+  }, [])
+
   const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
-      // Text view has all the text on the page, so Chrome's own search is left to work there. A PDF without
-      // readable text has nothing to search.
+    const ctrlOrCmd = (event.ctrlKey || event.metaKey) && !event.altKey
+    const key = event.key.toLowerCase()
+    // Text view has all the text on the page, so Chrome's own search is left to work there.
+    if (view === 'text' && ((ctrlOrCmd && (key === 'f' || key === 'g')) || event.key === 'F3')) {
+      session.browserFindKeyPressed()
+      return
+    }
+    if (ctrlOrCmd && key === 'f') {
+      // A PDF without readable text has nothing to search.
       if (view !== 'pdf' || !controls || !hasText) return
       event.preventDefault()
       if (!findOpen) openFind()
@@ -235,12 +293,39 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     pdfZoom.current = location.zoom
     noteLanding({ view: 'pdf', location })
     savePlace({ view: 'pdf', location })
+    reportParagraph(paragraphAtLocation(doc.sections, location)?.id ?? null)
   }
 
   function onParagraphChange(paragraphId: string) {
     lastParagraphId.current = paragraphId
     noteLanding({ view: 'text', paragraphId })
     savePlace({ view: 'text', paragraphId, zoom: pdfZoom.current })
+    reportParagraph(paragraphId)
+  }
+
+  /** Tells the session about the paragraph on the reading line: the first one a view reports, then each change. */
+  function reportParagraph(paragraphId: string | null) {
+    if (paragraphId === reportedParagraphId.current) return
+    reportedParagraphId.current = paragraphId
+    const jump = nextChangeIsJump.current
+    nextChangeIsJump.current = false
+    clearTimeout(jumpExpiry.current)
+    session.paragraphChanged(paragraphId, jump)
+  }
+
+  /**
+   * Deliberate navigation (outline, search, links, the page box, zoom, the view switch and the buddy's own
+   * jumps) marks the paragraph change it causes as a jump, which never counts as rereading. Previous and Next
+   * page are ordinary reading. A view that has just opened keeps the mark until it first reports, however long
+   * its pages take.
+   */
+  function markJump({ untilReport = false } = {}) {
+    nextChangeIsJump.current = true
+    clearTimeout(jumpExpiry.current)
+    if (untilReport) return
+    jumpExpiry.current = setTimeout(() => {
+      nextChangeIsJump.current = false
+    }, JUMP_REPORT_WAIT_MS)
   }
 
   /** The first place a view reports after a switch is where the switch landed. */
@@ -250,31 +335,86 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   /**
    * The other view opens at the paragraph the student was reading, or exactly where they came from if they
-   * haven't moved since the last switch. Focus stays on the button pressed.
+   * haven't moved since the last switch. Focus stays on the button pressed. `textParagraphId` opens Text view
+   * at that paragraph instead.
    */
-  function toggleView() {
+  function toggleView(textParagraphId: string | null = null) {
     setControls(null)
     setOutlineOpen(false)
     setFindOpen(false)
     setFindResult(null)
+    reportedParagraphId.current = undefined
+    markJump({ untilReport: true })
     const here = currentPlace()
     const back = here && placeToReturnTo(lastSwitch.current, here)
     lastSwitch.current = here && { from: here, landed: null }
     if (view === 'pdf') {
       const paragraph = lastLocation.current && paragraphAtLocation(doc.sections, lastLocation.current)
-      setTextStart(back?.view === 'text' ? back.paragraphId : (paragraph?.id ?? null))
+      const start = textParagraphId ?? (back?.view === 'text' ? back.paragraphId : (paragraph?.id ?? null))
+      setTextStart(start === null ? null : { paragraphId: start })
       setView('text')
       return
     }
-    const paragraph = doc.sections
-      .flatMap((section) => section.paragraphs)
-      .find((candidate) => candidate.id === lastParagraphId.current)
+    const paragraph = lastParagraphId.current === null ? null : findParagraph(lastParagraphId.current)
     let location = paragraph ? locationOfBox(paragraph.boxes[0], pdfZoom.current) : null
     if (back?.view === 'pdf') location = back.location
     lastLocation.current = location
     setPdfStart(location)
     setPageNumber(location?.pageNumber ?? 1)
     setView('pdf')
+  }
+
+  function findParagraph(paragraphId: string): Paragraph | null {
+    for (const section of doc.sections) {
+      const paragraph = section.paragraphs.find((candidate) => candidate.id === paragraphId)
+      if (paragraph) return paragraph
+    }
+    return null
+  }
+
+  /** Brings a paragraph to the top of the view showing now. */
+  function goToParagraph(paragraphId: string) {
+    if (view === 'text') {
+      markJump()
+      setTextStart({ paragraphId })
+      return
+    }
+    const paragraph = findParagraph(paragraphId)
+    if (paragraph) controls?.goToLocation(locationOfBox(paragraph.boxes[0], pdfZoom.current)) // marks its own jump
+  }
+
+  async function startSession() {
+    setStartFailing(false)
+    setAccepted(null)
+    setNotNow(null)
+    try {
+      await session.start(doc, readerGone.current.signal)
+    } catch (error) {
+      // After a 401, App shows the sign-in screen instead.
+      if (!(error instanceof ApiError && error.status === 401)) setStartFailing(true)
+    }
+  }
+
+  function endSession() {
+    setAccepted(null)
+    void session.end()
+  }
+
+  /**
+   * Stand-ins until the buddy's language model is added: a recap goes back to where the student was, an
+   * explanation opens Text view at the paragraph, and a quiz stays put. The card then shows a placeholder.
+   */
+  function acceptOffer({ intervention }: session.SessionOffer) {
+    session.answer(intervention.id, 'accepted')
+    setAccepted({ kind: intervention.kind, at: intervention.at })
+    setNotNow(null)
+    const { kind, paragraphIds } = intervention
+    if (kind === 'recap') {
+      goToParagraph(paragraphIds[paragraphIds.length - 1])
+    } else if (kind === 'explain') {
+      if (view === 'pdf') toggleView(paragraphIds[0])
+      else goToParagraph(paragraphIds[0])
+    }
   }
 
   function currentPlace(): Place | null {
@@ -317,6 +457,12 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     pagesRef.current?.focus({ preventScroll: true })
   }
 
+  // A session open on another PDF shows here as none: Start session ends it and starts one on this PDF.
+  const sessionStatus = sessionNow.docId === doc.id ? sessionNow.status : 'none'
+  const offer = sessionNow.docId === doc.id ? sessionNow.offer : null
+  const otherPausedMinutes =
+    sessionNow.docId !== doc.id && sessionNow.status === 'paused' ? sessionNow.activeMinutes : null
+
   return (
     <div className="reader-layout">
       <main className="reader-main">
@@ -345,11 +491,12 @@ function Reader({ opened, onCantShow }: ReaderProps) {
               onZoomChange={setZoom}
               onLocationChange={onLocationChange}
               onFindResult={setFindResult}
+              onJump={markJump}
             />
           ) : (
             <TextView
               sections={doc.sections}
-              startParagraphId={textStart}
+              start={textStart}
               label={`Text of “${doc.name}”`}
               onParagraphChange={onParagraphChange}
             />
@@ -362,7 +509,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         <ControlBar
           view={view}
           hasText={hasText}
-          onToggleView={toggleView}
+          onToggleView={() => toggleView()}
           controls={controls}
           pageNumber={pageNumber}
           pageCount={pdfDocument.numPages}
@@ -373,9 +520,38 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           onToggleFind={() => (findOpen ? closeFind() : openFind())}
           outlineButtonRef={outlineButtonRef}
           searchButtonRef={searchButtonRef}
+          sessionControls={
+            <SessionControls
+              status={sessionStatus}
+              hasText={hasText}
+              onStart={() => void startSession()}
+              onPause={session.pause}
+              onResume={() => session.resume(doc)}
+              onEnd={endSession}
+            />
+          }
         />
       </main>
-      <BuddyPanel hasText={hasText} saveFailing={saveFailing} />
+      <BuddyPanel
+        hasText={hasText}
+        sections={doc.sections}
+        status={sessionStatus}
+        activeMinutes={sessionNow.activeMinutes}
+        otherPausedMinutes={otherPausedMinutes}
+        endedAfterPauseLimit={sessionNow.endedAfterPauseLimit}
+        offer={offer}
+        accepted={sessionStatus === 'running' || sessionStatus === 'paused' ? accepted : null}
+        notNow={notNow}
+        saveFailing={saveFailing}
+        logFailing={sessionNow.logFailing}
+        startFailing={startFailing}
+        onYes={acceptOffer}
+        onNotNow={({ intervention }) => {
+          session.answer(intervention.id, 'notNow')
+          setNotNow(intervention.kind)
+        }}
+        onCloseAccepted={() => setAccepted(null)}
+      />
     </div>
   )
 }

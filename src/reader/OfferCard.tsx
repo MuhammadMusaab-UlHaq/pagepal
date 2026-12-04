@@ -1,0 +1,68 @@
+import type { RefObject } from 'react'
+import type { SessionOffer } from '../attention/session.ts'
+import type { EpochMs, InterventionKind, Section } from '../types.ts'
+import { AFTER_YES, offerAsk, offerTime, PLACEHOLDERS } from './offerText.ts'
+
+interface OfferProps {
+  offer: SessionOffer
+  sections: Section[]
+  onYes: () => void
+  onNotNow: () => void
+}
+
+/** The buddy's offer: the ask, Yes or Not now, then why now. */
+export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
+  const { whyNow, at } = offer.intervention
+  return (
+    <section className="offer-card" aria-labelledby="offer-label">
+      <h3 id="offer-label" className="offer-label">
+        Your buddy · {offerTime(at)}
+      </h3>
+      <p id="offer-ask" className="offer-ask">
+        {offerAsk(offer, sections)}
+      </p>
+      <div className="offer-actions">
+        <button type="button" aria-describedby="offer-ask" onClick={onYes}>
+          Yes
+        </button>
+        <button type="button" onClick={onNotNow}>
+          Not now
+        </button>
+      </div>
+      <dl className="why-now">
+        <dt>What I noticed</dt>
+        <dd>{whyNow.detected}</dd>
+        <dt>When I step in</dt>
+        <dd>{whyNow.threshold}</dd>
+        <dt>What you'd get</dt>
+        <dd>{whyNow.action}</dd>
+      </dl>
+    </section>
+  )
+}
+
+interface AcceptedProps {
+  kind: InterventionKind
+  at: EpochMs // when the offer was made
+  cardRef: RefObject<HTMLElement | null>
+  onClose: () => void
+}
+
+/** After Yes: what the buddy did, and where its answer will go. */
+export function AcceptedOfferCard({ kind, at, cardRef, onClose }: AcceptedProps) {
+  const done = AFTER_YES[kind]
+  return (
+    <section ref={cardRef} className="offer-card" aria-labelledby="offer-label" tabIndex={-1}>
+      <h3 id="offer-label" className="offer-label">
+        Your buddy · {offerTime(at)}
+      </h3>
+      {done && <p>{done}</p>}
+      <p className="offer-placeholder">
+        <strong>Placeholder:</strong> {PLACEHOLDERS[kind]}
+      </p>
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </section>
+  )
+}

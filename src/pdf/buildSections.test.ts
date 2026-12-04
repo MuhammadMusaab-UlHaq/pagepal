@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSections, type PageText, type TextRun } from './buildSections.ts'
+import { buildSections, type HeadingHint, type PageText, type TextRun } from './buildSections.ts'
 
 // Layout used throughout: 12 pt text with 16 pt line spacing and a left margin at x = 72.
 function run(
@@ -20,8 +20,8 @@ function slidePage(runs: TextRun[]): PageText {
 }
 
 /** buildSections on US Letter pages, without the boxes, which only the box tests check. */
-function build(pages: TextRun[][]) {
-  return buildSections(pages.map(letterPage)).map(({ titleBox: _titleBox, paragraphs, ...section }) => ({
+function build(pages: TextRun[][], headingHints?: HeadingHint[]) {
+  return buildSections(pages.map(letterPage), headingHints).map(({ titleBox: _titleBox, paragraphs, ...section }) => ({
     ...section,
     paragraphs: paragraphs.map(({ boxes: _boxes, ...paragraph }) => paragraph),
   }))
@@ -551,5 +551,56 @@ describe('buildSections', () => {
       null,
       { page: 1, left: 72, bottom: 726.4, right: 180, top: 744.4 },
     ])
+  })
+})
+
+describe('buildSections with outline titles as heading hints', () => {
+  // A body-size "Method" heading with no extra space around it: without a hint it is part of a paragraph.
+  const page = [
+    run('Students read a chapter on a laptop', 700),
+    run('while a buddy sat with them.', 684),
+    run('Method', 668),
+    run('We asked ten students to read', 652),
+    run('for an hour each.', 636),
+  ]
+
+  it('makes the line matching an outline title a heading, splitting the paragraph it sat in', () => {
+    expect(paragraphTexts(build([page]))).toEqual([
+      'Students read a chapter on a laptop while a buddy sat with them. Method We asked ten students to read for an hour each.',
+    ])
+    expect(build([page], [{ title: 'Method', page: 1 }])).toEqual([
+      { id: 's1', title: null, paragraphs: [{ id: 'p1', text: 'Students read a chapter on a laptop while a buddy sat with them.', page: 1 }] },
+      { id: 's2', title: 'Method', paragraphs: [{ id: 'p2', text: 'We asked ten students to read for an hour each.', page: 1 }] },
+    ])
+  })
+
+  it('ignores case, extra spaces and section numbering on either side', () => {
+    const numbered = [run('Students read a chapter.', 700), run('2.1 Method', 684), run('We asked ten students.', 668)]
+    for (const title of ['Method', '  2.1   METHOD ', '2. method', 'IV. Method', 'B. Method']) {
+      const sections = build([numbered], [{ title, page: 1 }])
+      expect(sections.map((section) => section.title), title).toEqual([null, '2.1 Method'])
+    }
+  })
+
+  it("doesn't match a title on another page, part of a line, or a title with no letters", () => {
+    const hints: HeadingHint[] = [
+      { title: 'Method', page: 2 },
+      { title: 'Students read', page: 1 },
+      { title: '2.1', page: 1 },
+      { title: 'Results', page: 9 },
+    ]
+    expect(build([page], hints)).toEqual(build([page]))
+  })
+
+  it('leaves a heading that font size already found as it was', () => {
+    const pages = [[run('Introduction', 730, { size: 18 }), run('Reading on a screen is hard.', 700)]]
+    expect(build(pages, [{ title: 'Introduction', page: 1 }])).toEqual(build(pages))
+  })
+
+  it('makes only the first matching line on the page a heading for each title', () => {
+    const repeated = [run('Summary', 700), run('The study found little.', 684), run('Summary', 668), run('It ends here.', 652)]
+    const sections = build([repeated], [{ title: 'Summary', page: 1 }])
+    expect(sections.map((section) => section.title)).toEqual(['Summary'])
+    expect(paragraphTexts(sections)).toEqual(['The study found little. Summary It ends here.'])
   })
 })

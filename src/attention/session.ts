@@ -1,0 +1,519 @@
+// Browser only: the study session. One at a time, tied to the PDF it started on. Lifecycle:
+// none → running ⇄ paused → ended. While it runs, the sensors and a TICK_MS tick feed the context layer; what
+// comes out is logged and sent to the PagePal server on this laptop. The log never holds paragraph text or Signals.
+//
+// For React: useSyncExternalStore(subscribe, getSnapshot). Import as a namespace: `import * as session from …`.
+import {
+  accountSignal,
+  ApiError,
+  getOpenStudySession,
+  sendSessionEvents,
+  startStudySession,
+} from '../api.ts'
+import { MAX_SESSION_EVENTS_PER_REQUEST } from '../limits.ts'
+import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, StudyDoc } from '../types.ts'
+import { ContextLayer, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
+import { startSensors } from './sensors.ts'
+import {
+  BROWSER_FIND_BLUR_WAIT_MS,
+  KEEPALIVE_MAX_BODY_BYTES,
+  LOG_SEND_INTERVAL_S,
+  SESSION_PAUSE_LIMIT_S,
+  SLEEP_TICK_GAP_S,
+  TICK_MS,
+} from './thresholds.ts'
+
+export type { OfferTrigger } from './contextLayer.ts'
+
+export type SessionStatus = 'none' | 'running' | 'paused' | 'ended'
+
+export interface SessionOffer {
+  intervention: Intervention
+  trigger: OfferTrigger // what made it, for wording the ask
+}
+
+export interface SessionSnapshot {
+  status: SessionStatus
+  docId: string | null      // the PDF the session belongs to; null with status 'none'
+  activeMinutes: number     // whole minutes not paused, across the whole session
+  offer: SessionOffer | null
+  logFailing: boolean       // the last try to save the log failed; it is retried every LOG_SEND_INTERVAL_S
+  // Whole minutes not paused of the last session, when it ended because its pause passed SESSION_PAUSE_LIMIT_S;
+  // null otherwise, and once another session starts.
+  endedAfterPauseLimit: number | null
+}
+
+interface Current {
+  id: string
+  docId: string | null // null once its PDF was removed
+  status: 'running' | 'paused' | 'ended'
+  activeMs: number     // up to runningSince
+  runningSince: EpochMs | null
+  pausedAt: EpochMs | null
+  layer: ContextLayer | null // made on start, or on the first resume after a reload
+  offer: SessionOffer | null
+  stopRunning: AbortController | null // stops the sensors and the tick
+  // A session brought back after a reload may still be running in another tab, so what its log is missing is
+  // written only once this tab resumes or ends it.
+  unloggedPauseAt: EpochMs | null  // the page closed without logging its pause
+  unansweredOfferId: string | null // an offer that was on screen before the reload, which now expires
+  restoredState: AttentionState    // the last state in the log; 'focused' for a new session
+}
+
+interface QueuedEvent {
+  sessionId: string
+  event: SessionEvent
+}
+
+let current: Current | null = null
+let endedAfterPauseLimit: number | null = null
+let lastParagraphId: string | null = null
+let windowBlurred = false
+let browserFindKeyAt = -Infinity
+let queue: QueuedEvent[] = []
+let sendChain: Promise<void> = Promise.resolve()
+let endSent: Promise<void> = Promise.resolve() // the flush of the last end()
+let logFailing = false
+let starting = false
+let loading: Promise<void> | null = null
+let watchedAccount: AbortSignal | null = null
+let listenersInstalled = false
+const listeners = new Set<() => void>()
+let snapshot: SessionSnapshot = makeSnapshot(Date.now())
+
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export function getSnapshot(): SessionSnapshot {
+  return snapshot
+}
+
+/**
+ * Brings back the account's open session, paused, as after a reload. One paused for longer than
+ * SESSION_PAUSE_LIMIT_S, or whose PDF was removed, is ended instead. Call when the reader opens.
+ * Rejects with the ApiError if the server can't be asked.
+ */
+export function loadOpenSession(): Promise<void> {
+  installListeners()
+  if (current && current.status !== 'ended') {
+    if (pauseLimitPassedAt(current, Date.now()) !== null) return endAfterPauseLimit(current)
+    return Promise.resolve()
+  }
+  loading ??= restore().finally(() => {
+    loading = null
+  })
+  return loading
+}
+
+/** Forgets the reader's paragraph, so a stale one from this PDF or another never starts the next session. */
+export function readerClosed(): void {
+  lastParagraphId = null
+}
+
+/**
+ * Starts a session on `doc`, ending any other first. `readerGone` is aborted when the reader closes; a session
+ * whose start is answered after that is paused straight away. Rejects with the ApiError if the server refuses.
+ */
+export async function start(doc: StudyDoc, readerGone: AbortSignal): Promise<void> {
+  if (starting || (current?.status === 'running' && current.docId === doc.id)) return
+  starting = true
+  try {
+    installListeners()
+    if (current && current.status !== 'ended') await end()
+    const started = await startStudySession(doc.id)
+    watchAccount()
+    endedAfterPauseLimit = null
+    current = {
+      id: started.id,
+      docId: doc.id,
+      status: 'paused',
+      activeMs: 0,
+      runningSince: null,
+      pausedAt: null,
+      layer: null,
+      offer: null,
+      stopRunning: null,
+      unloggedPauseAt: null,
+      unansweredOfferId: null,
+      restoredState: 'focused',
+    }
+    run(current, doc, started.startedAt)
+    if (readerGone.aborted) pause()
+  } finally {
+    starting = false
+  }
+}
+
+/** For leaving the reader, and the Pause button. */
+export function pause(): void {
+  if (current?.status !== 'running') return
+  const now = Date.now()
+  stop(current, now)
+  current.layer?.pause(now)
+  current.status = 'paused'
+  current.pausedAt = now
+  log({ type: 'paused', at: now })
+  publish()
+  void flush()
+}
+
+/** Resumes a paused session on its own PDF. One paused for longer than SESSION_PAUSE_LIMIT_S ends instead. */
+export function resume(doc: StudyDoc): void {
+  if (current?.status !== 'paused' || current.docId !== doc.id) return
+  const now = Date.now()
+  if (pauseLimitPassedAt(current, now) !== null) {
+    void endAfterPauseLimit(current)
+    return
+  }
+  logReplayGaps(current, now)
+  log({ type: 'resumed', at: now })
+  run(current, doc, now)
+}
+
+/**
+ * Ends the session; an unanswered offer expires. One paused past SESSION_PAUSE_LIMIT_S ended when it passed it.
+ * Resolves once the log is sent (or failed to send), also when called again meanwhile.
+ */
+export function end(): Promise<void> {
+  if (!current || current.status === 'ended') return endSent
+  const session = current
+  const now = Date.now()
+  const at = pauseLimitPassedAt(session, now) ?? now
+  if (session.status === 'running') stop(session, at)
+  logReplayGaps(session, at)
+  handle(session, session.layer?.end(at) ?? [])
+  log({ type: 'sessionEnded', at })
+  session.status = 'ended'
+  session.offer = null
+  publish()
+  endSent = flush()
+  return endSent
+}
+
+/** The student's answer to the offer on screen. */
+export function answer(offerId: string, response: 'accepted' | 'notNow'): void {
+  if (!current?.layer) return
+  handle(current, current.layer.answer(offerId, response, Date.now()))
+}
+
+/**
+ * The reader's current paragraph (on the reading line) changed; null when there is none. Call it once when a
+ * doc opens too. `jump`: deliberate navigation (outline, search, links, page box, zoom, view switch), which
+ * never counts as rereading.
+ */
+export function paragraphChanged(paragraphId: string | null, jump: boolean): void {
+  lastParagraphId = paragraphId
+  if (current?.status !== 'running' || !current.layer) return
+  // While the window is blurred the student isn't scrolling the page: Chrome's find bar is moving it to a match.
+  const at = Date.now()
+  const layer = current.layer
+  handle(current, layer.signal({ type: 'scroll', at, currentParagraphId: paragraphId, jump: jump || windowBlurred }))
+}
+
+/**
+ * Chrome's own find was asked for with its key (in Text view, where the reader leaves it to Chrome). Its find
+ * bar takes focus from the page, which would otherwise look like a switch to another app.
+ */
+export function browserFindKeyPressed(): void {
+  browserFindKeyAt = Date.now()
+}
+
+/** Every offer the context layer makes goes through here. */
+function offer(session: Current, intervention: Intervention, trigger: OfferTrigger): void {
+  // The study's "interventions off" switch goes here.
+  session.offer = { intervention, trigger }
+  log({ type: 'interventionOffered', at: intervention.at, intervention })
+}
+
+function run(session: Current, doc: StudyDoc, now: EpochMs): void {
+  session.status = 'running'
+  session.runningSince = now
+  session.pausedAt = null
+  if (session.layer) {
+    handle(session, session.layer.resume(now))
+  } else {
+    session.layer = new ContextLayer(doc.sections, { now, makeId: () => crypto.randomUUID() })
+    // A new layer starts focused; the log may have left the student stuck or away before a reload.
+    if (session.restoredState !== 'focused') log({ type: 'stateChanged', at: now, state: 'focused', reason: 'Session resumed' })
+  }
+  const layer = session.layer
+  // Where the student is now becomes the furthest point reached; nothing before it counts as rereading.
+  handle(session, layer.signal({ type: 'scroll', at: now, currentParagraphId: lastParagraphId, jump: true }))
+
+  const controller = new AbortController()
+  session.stopRunning = controller
+  startSensors((signal) => {
+    if (signal.type === 'windowFocus') {
+      windowBlurred = !signal.focused
+      if (!signal.focused && signal.at - browserFindKeyAt <= BROWSER_FIND_BLUR_WAIT_MS) {
+        browserFindKeyAt = -Infinity
+        return // Chrome's find bar took focus. The focus that ends it is passed on, and changes nothing.
+      }
+    }
+    handle(session, layer.signal(signal))
+  }, controller.signal)
+  let lastTickAt = now
+  const tick = setInterval(() => {
+    const tickAt = Date.now()
+    if (tickAt - lastTickAt > SLEEP_TICK_GAP_S * 1000 && document.visibilityState === 'visible') {
+      slept(session, layer, lastTickAt, tickAt)
+    }
+    lastTickAt = tickAt
+    const before = snapshot.activeMinutes
+    handle(session, layer.tick(tickAt))
+    if (activeMinutes(session, tickAt) !== before) publish()
+  }, TICK_MS)
+  controller.signal.addEventListener('abort', () => clearInterval(tick))
+  publish()
+}
+
+/** The laptop slept between two ticks. That counts as a pause: nothing could be sensed, and nobody read. */
+function slept(session: Current, layer: ContextLayer, from: EpochMs, to: EpochMs): void {
+  if (session.runningSince !== null) session.activeMs += from - session.runningSince
+  session.runningSince = to
+  layer.pause(from)
+  log({ type: 'paused', at: from })
+  log({ type: 'resumed', at: to })
+  handle(session, layer.resume(to))
+  // Resuming forgets whether the window has focus. The page is visible, or this wouldn't be called.
+  handle(session, layer.signal({ type: 'windowFocus', at: to, focused: !windowBlurred }))
+}
+
+function stop(session: Current, now: EpochMs): void {
+  if (session.runningSince !== null) session.activeMs += now - session.runningSince
+  session.runningSince = null
+  session.stopRunning?.abort()
+  session.stopRunning = null
+}
+
+function handle(session: Current, outputs: LayerOutput[]): void {
+  if (outputs.length === 0) return
+  for (const output of outputs) {
+    if (output.type === 'interventionOffered') {
+      offer(session, output.intervention, output.trigger)
+    } else {
+      log(output)
+      if (output.type === 'interventionAnswered' && session.offer?.intervention.id === output.interventionId) {
+        session.offer = null
+      }
+    }
+  }
+  publish()
+}
+
+/** When a paused session passed SESSION_PAUSE_LIMIT_S, or null if it hasn't (or isn't paused). */
+function pauseLimitPassedAt(session: Current, now: EpochMs): EpochMs | null {
+  if (session.status !== 'paused' || session.pausedAt === null) return null
+  const limitAt = session.pausedAt + SESSION_PAUSE_LIMIT_S * 1000
+  return now > limitAt ? limitAt : null
+}
+
+/** Ends a session left paused past SESSION_PAUSE_LIMIT_S, and lets the reader say so. */
+function endAfterPauseLimit(session: Current): Promise<void> {
+  endedAfterPauseLimit = activeMinutes(session, Date.now())
+  return end()
+}
+
+async function restore(): Promise<void> {
+  const open = await getOpenStudySession()
+  // A session started while this was loading wins. One ended here whose end is still being sent stays ended.
+  if (!open || (current && (current.status !== 'ended' || current.id === open.id))) return
+  watchAccount()
+  const replayed = replay(open)
+  current = replayed
+  endedAfterPauseLimit = null
+  if (open.docId === null) {
+    await end()
+  } else if (pauseLimitPassedAt(replayed, Date.now()) !== null) {
+    await endAfterPauseLimit(replayed)
+  } else {
+    publish()
+    return
+  }
+  // Ended without the student having seen it here, so it isn't shown as just ended. A session started while
+  // the end was being sent stays.
+  if (current === replayed) current = null
+  publish()
+}
+
+/** The session as its log left it, paused. Nothing is logged here: see Current.unloggedPauseAt. */
+function replay(open: OpenSession): Current {
+  let activeMs = 0
+  let runningSince: EpochMs | null = null
+  let pausedAt: EpochMs | null = null
+  let lastAt = 0
+  let openOfferId: string | null = null
+  let state: AttentionState = 'focused'
+  for (const event of open.events) {
+    lastAt = Math.max(lastAt, event.at)
+    if (event.type === 'sessionStarted' || event.type === 'resumed') {
+      runningSince = event.at
+      pausedAt = null
+    } else if (event.type === 'paused') {
+      if (runningSince !== null) activeMs += event.at - runningSince
+      runningSince = null
+      pausedAt = event.at
+    } else if (event.type === 'interventionOffered') {
+      openOfferId = event.intervention.id
+    } else if (event.type === 'interventionAnswered' && event.interventionId === openOfferId) {
+      openOfferId = null
+    } else if (event.type === 'stateChanged') {
+      state = event.state
+    }
+  }
+  const session: Current = {
+    id: open.id,
+    docId: open.docId,
+    status: 'paused',
+    activeMs,
+    runningSince: null,
+    pausedAt,
+    layer: null,
+    offer: null,
+    stopRunning: null,
+    unloggedPauseAt: null,
+    unansweredOfferId: openOfferId,
+    restoredState: state,
+  }
+  if (runningSince !== null) {
+    // The page closed without logging its pause. The last event is the latest time known to be in the session.
+    session.activeMs += lastAt - runningSince
+    session.pausedAt = lastAt
+    session.unloggedPauseAt = lastAt
+  }
+  return session
+}
+
+/** Writes what replay() left out of the log, now that this tab resumes or ends the session at `at`. */
+function logReplayGaps(session: Current, at: EpochMs): void {
+  if (session.unloggedPauseAt !== null) log({ type: 'paused', at: session.unloggedPauseAt })
+  if (session.unansweredOfferId !== null) {
+    log({ type: 'interventionAnswered', at, interventionId: session.unansweredOfferId, response: 'expired' })
+  }
+  session.unloggedPauseAt = null
+  session.unansweredOfferId = null
+}
+
+function log(event: SessionEvent): void {
+  if (current) queue.push({ sessionId: current.id, event })
+}
+
+/** Sends the waiting events after any send still in progress. Never rejects. */
+function flush(keepalive = false): Promise<void> {
+  sendChain = sendChain.then(() => sendQueued(keepalive))
+  return sendChain
+}
+
+async function sendQueued(keepalive: boolean): Promise<void> {
+  while (queue.length > 0) {
+    const sessionId = queue[0].sessionId
+    let count = queue.findIndex((queued) => queued.sessionId !== sessionId)
+    if (count === -1) count = queue.length
+    count = Math.min(count, MAX_SESSION_EVENTS_PER_REQUEST)
+    if (keepalive) count = keepaliveBatchSize(queue.slice(0, count).map((queued) => queued.event))
+    const batch = queue.splice(0, count)
+    try {
+      await sendSessionEvents(sessionId, batch.map((queued) => queued.event), keepalive)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return // signed out: forget() has cleared everything
+      if (error instanceof ApiError && error.status === 400) {
+        console.error(`Dropped ${batch.length} session events the server refused`) // sending them again won't help
+        continue
+      }
+      if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+        // The session ended elsewhere (another tab started one) or is gone, so the server won't take them.
+        console.warn(`Dropped ${batch.length} session events: ${error.message}`)
+        if (current?.id === sessionId && current.status !== 'ended') {
+          if (current.status === 'running') stop(current, Date.now())
+          current.status = 'ended'
+          current.offer = null
+          publish()
+        }
+        continue
+      }
+      queue.unshift(...batch)
+      setLogFailing(true)
+      return
+    }
+    setLogFailing(false)
+  }
+}
+
+/** How many of `events`, from the first, fit in one keepalive request body. At least one, which always fits. */
+export function keepaliveBatchSize(events: SessionEvent[]): number {
+  const encoder = new TextEncoder()
+  let bytes = '{"events":[]}'.length
+  let count = 0
+  while (count < events.length) {
+    bytes += encoder.encode(JSON.stringify(events[count])).length + (count > 0 ? 1 : 0) // and a comma
+    if (count > 0 && bytes > KEEPALIVE_MAX_BODY_BYTES) break
+    count++
+  }
+  return count
+}
+
+function setLogFailing(failing: boolean): void {
+  if (logFailing === failing) return
+  logFailing = failing
+  publish()
+}
+
+function installListeners(): void {
+  if (listenersInstalled) return
+  listenersInstalled = true
+  window.addEventListener('pagehide', () => {
+    pause()
+    // Straight away, not after a send in progress: the page may be gone before that one answers.
+    void sendQueued(true)
+  })
+  // keepalive, as the tab may be closed next.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flush(true)
+  })
+  setInterval(() => {
+    if (queue.length > 0) void flush()
+  }, LOG_SEND_INTERVAL_S * 1000)
+}
+
+/** Signing out, or finding the sign-in has ended, drops the session here; the server keeps what it has. */
+function watchAccount(): void {
+  const signal = accountSignal()
+  if (signal === watchedAccount) return
+  watchedAccount = signal
+  signal.addEventListener('abort', forget, { once: true })
+}
+
+function forget(): void {
+  if (current?.status === 'running') stop(current, Date.now())
+  current = null
+  endedAfterPauseLimit = null
+  lastParagraphId = null
+  queue = []
+  logFailing = false
+  publish()
+}
+
+function activeMinutes(session: Current, now: EpochMs): number {
+  const running = session.runningSince === null ? 0 : now - session.runningSince
+  return Math.floor((session.activeMs + running) / 60_000)
+}
+
+function makeSnapshot(now: EpochMs): SessionSnapshot {
+  return {
+    status: current?.status ?? 'none',
+    docId: current?.docId ?? null,
+    activeMinutes: current ? activeMinutes(current, now) : 0,
+    offer: current?.offer ?? null,
+    logFailing,
+    endedAfterPauseLimit,
+  }
+}
+
+function publish(): void {
+  snapshot = makeSnapshot(Date.now())
+  for (const listener of listeners) listener()
+}

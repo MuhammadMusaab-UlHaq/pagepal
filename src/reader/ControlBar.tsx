@@ -1,6 +1,6 @@
-import { useState, type KeyboardEvent, type RefObject } from 'react'
+import { useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { CameraOffIcon, NextIcon, PreviousIcon, ZoomInIcon, ZoomOutIcon } from '../components/icons.tsx'
+import { CameraOffIcon, FitWidthIcon, NextIcon, PreviousIcon, ZoomInIcon, ZoomOutIcon } from '../components/icons.tsx'
 import { ZOOM_MAX, ZOOM_MIN } from '../limits.ts'
 import type { PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { OffButton } from './OffButton.tsx'
@@ -19,6 +19,7 @@ interface ControlBarProps {
   onToggleFind: () => void
   outlineButtonRef: RefObject<HTMLButtonElement | null>
   searchButtonRef: RefObject<HTMLButtonElement | null>
+  sessionControls: ReactNode // at the right end, next to the camera's status
 }
 
 /**
@@ -40,6 +41,7 @@ export function ControlBar({
   onToggleFind,
   outlineButtonRef,
   searchButtonRef,
+  sessionControls,
 }: ControlBarProps) {
   const [pageDraft, setPageDraft] = useState<string | null>(null) // what's typed in the page box, until it's used
   const [pageCountNotice, setPageCountNotice] = useState('') // read out after a page number the PDF doesn't have
@@ -129,11 +131,13 @@ export function ControlBar({
           aria-label="Previous page"
           title="Previous page"
           aria-disabled={atFirstPage || undefined}
-          onClick={() => !atFirstPage && controls?.goToPage(pageNumber - 1)}
+          onClick={() => !atFirstPage && controls?.turnPage(pageNumber - 1)}
         >
           <PreviousIcon />
         </button>
-        <label htmlFor="page-number">Page</label>
+        <label htmlFor="page-number" className="visually-hidden">
+          Page
+        </label>
         <input
           id="page-number"
           className="page-input"
@@ -157,7 +161,7 @@ export function ControlBar({
           aria-label="Next page"
           title="Next page"
           aria-disabled={atLastPage || undefined}
-          onClick={() => !atLastPage && controls?.goToPage(pageNumber + 1)}
+          onClick={() => !atLastPage && controls?.turnPage(pageNumber + 1)}
         >
           <NextIcon />
         </button>
@@ -189,15 +193,26 @@ export function ControlBar({
         >
           <ZoomInIcon />
         </button>
-        <button type="button" aria-disabled={!controls || undefined} onClick={() => controls?.fitWidth()}>
-          Fit width
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Fit width"
+          title="Fit width"
+          aria-disabled={!controls || undefined}
+          onClick={() => controls?.fitWidth()}
+        >
+          <FitWidthIcon />
         </button>
       </div>
 
-      <p className="camera-chip">
-        <CameraOffIcon />
-        Camera off
-      </p>
+      {/* One item, so the session buttons wrap together with the camera's status */}
+      <div className="bar-end">
+        <p className="camera-chip">
+          <CameraOffIcon />
+          Camera off
+        </p>
+        {sessionControls}
+      </div>
     </div>
   )
 }

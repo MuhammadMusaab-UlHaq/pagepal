@@ -16,7 +16,7 @@ const PDF_HEADER = Buffer.from('%PDF-')
 // Some PDFs have a few bytes before the header. pdf.js, like other readers, looks for it this far in.
 const PDF_HEADER_SEARCH_BYTES = 1024
 const JPEG_START = Buffer.from([0xff, 0xd8, 0xff])
-const PARAGRAPH_ID_PATTERN = /^p\d{1,7}$/
+export const PARAGRAPH_ID_PATTERN = /^p\d{1,7}$/
 
 interface DocRow {
   id: string
@@ -247,7 +247,7 @@ function isPageNumber(value: unknown, pageCount: number): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= pageCount
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
