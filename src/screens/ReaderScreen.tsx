@@ -5,7 +5,7 @@ import { ApiError, getDoc, getDocFile, UNREACHABLE_MESSAGE } from '../api.ts'
 import * as session from '../attention/session.ts'
 import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
-import type { FindResult, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
+import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
@@ -24,6 +24,13 @@ import type { Box, EpochMs, InterventionKind, Paragraph, PdfLocation, ReadingPos
  * already being read causes none, and the student's next real scroll mustn't count as a jump instead.
  */
 const JUMP_REPORT_WAIT_MS = 1000
+const BACK_STACK_MAX = 50 // places kept for Back
+
+// pageNumber is the page the page box showed there, which can differ from the page the place starts on.
+interface BackPlace {
+  place: Place
+  pageNumber: number | null
+}
 
 interface ReaderScreenProps {
   docId: string
@@ -178,6 +185,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findResult, setFindResult] = useState<FindResult | null>(null)
+  const [backStack, setBackStack] = useState<BackPlace[]>([]) // where each jump in this view started, latest last
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
   // The offer said Yes to, until the next or Close
@@ -195,6 +203,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const pdfZoom = useRef<Zoom>(position?.view === 'text' ? position.zoom : (pdfStart?.zoom ?? 'page-width'))
   const lastSwitch = useRef<ViewSwitch | null>(null)
   const findOpener = useRef<Element | null>(null) // had focus when the search bar opened
+  const findPlaceSaved = useRef(false) // since the search bar opened, for Back
   const focusOnOpen = useRef(true) // until the view the reader opened with first shows
   const pagesRef = useRef<HTMLDivElement>(null)
   const textViewRef = useRef<HTMLDivElement>(null)
@@ -342,6 +351,46 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     }, JUMP_REPORT_WAIT_MS)
   }
 
+  /**
+   * The PDF view is about to move on purpose. Links, outline items and search matches move it only once pdf.js
+   * has found where to, so Back starts here.
+   */
+  function onPdfJump(kind: JumpKind) {
+    if (kind === 'link' || kind === 'outline') saveBackPlace()
+    if (kind === 'match' && !findPlaceSaved.current) {
+      findPlaceSaved.current = true
+      saveBackPlace()
+    }
+    markJump()
+  }
+
+  /** Before a deliberate jump in the view showing now, so Back can return here. */
+  function saveBackPlace() {
+    const here = currentPlace()
+    if (!here) return
+    const backPlace = { place: here, pageNumber: here.view === 'pdf' ? pageNumber : null }
+    setBackStack((stack) => [...stack, backPlace].slice(-BACK_STACK_MAX))
+  }
+
+  /** Back to where the last jump started. That is a jump too, but not one Back returns from. */
+  function goBack() {
+    const place = backStack.at(-1)?.place
+    if (!place) return
+    setBackStack(backStack.slice(0, -1))
+    if (place.view === 'text') {
+      markJump()
+      setTextStart({ paragraphId: place.paragraphId })
+    } else {
+      controls?.goToLocation(place.location) // marks its own jump
+    }
+  }
+
+  function goToPage(pageNumber: number) {
+    if (!controls) return
+    saveBackPlace()
+    controls.goToPage(pageNumber)
+  }
+
   /** The first place a view reports after a switch is where the switch landed. */
   function noteLanding(place: Place) {
     if (lastSwitch.current?.landed === null) lastSwitch.current.landed = place
@@ -357,6 +406,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     setOutlineOpen(false)
     setFindOpen(false)
     setFindResult(null)
+    setBackStack([])
     focusOnOpen.current = false
     reportedParagraphId.current = undefined
     markJump({ untilReport: true })
@@ -389,13 +439,15 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   /** Brings a paragraph to the top of the view showing now. */
   function goToParagraph(paragraphId: string) {
+    const paragraph = findParagraph(paragraphId)
+    if (!paragraph || (view === 'pdf' && !controls)) return
+    saveBackPlace()
     if (view === 'text') {
       markJump()
       setTextStart({ paragraphId })
       return
     }
-    const paragraph = findParagraph(paragraphId)
-    if (paragraph) controls?.goToLocation(locationOfBox(paragraph.boxes[0], pdfZoom.current)) // marks its own jump
+    controls?.goToLocation(locationOfBox(paragraph.boxes[0], pdfZoom.current)) // marks its own jump
   }
 
   async function startSession() {
@@ -440,6 +492,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   function openFind() {
     findOpener.current = document.activeElement
+    findPlaceSaved.current = false
     setFindResult(null)
     setFindOpen(true)
   }
@@ -468,6 +521,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   }
 
   function chooseHeading(titleBox: Box) {
+    if (controls) saveBackPlace()
     controls?.goToLocation(locationOfBox(titleBox, lastLocation.current?.zoom ?? 'page-width'))
     setOutlineOpen(false)
     pagesRef.current?.focus({ preventScroll: true })
@@ -508,7 +562,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
               onZoomChange={setZoom}
               onLocationChange={onLocationChange}
               onFindResult={setFindResult}
-              onJump={markJump}
+              onJump={onPdfJump}
             />
           ) : (
             <TextView
@@ -531,6 +585,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           controls={controls}
           pageNumber={pageNumber}
           pageCount={pdfDocument.numPages}
+          onGoToPage={goToPage}
+          backLabel={backLabel(backStack.at(-1))}
+          onBack={goBack}
           zoom={zoom}
           outlineOpen={outlineOpen}
           onToggleOutline={() => (outlineOpen ? closeOutline() : setOutlineOpen(true))}
@@ -577,4 +634,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
       />
     </div>
   )
+}
+
+function backLabel(backPlace: BackPlace | undefined): string | null {
+  if (!backPlace) return null
+  return backPlace.pageNumber === null ? 'Back to your place' : `Back to page ${backPlace.pageNumber}`
 }

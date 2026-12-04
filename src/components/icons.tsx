@@ -91,6 +91,16 @@ export function NextIcon() {
   )
 }
 
+/** An arrow curving back over the top to the left, as in ↶ */
+export function BackIcon() {
+  return (
+    <Icon>
+      <path d="M4 6v5h5" />
+      <path d="M4 11a9 9 0 0 1 16 6" />
+    </Icon>
+  )
+}
+
 /** A chevron pointing up */
 export function UpIcon() {
   return (

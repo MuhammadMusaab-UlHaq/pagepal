@@ -580,6 +580,13 @@ dialog p {
   padding: 0;
 }
 
+/* An icon with a short word beside it */
+.with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
 .page-input,
 .find-input {
   box-sizing: border-box;

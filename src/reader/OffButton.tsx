@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from 'react'
 
 interface OffButtonProps {
   children: ReactNode // the button's label
   reason: string      // why it's off, shown on hover and keyboard focus
   tipId: string
   pressed?: boolean   // for an option in a switch
+  className?: string  // on the button, not the anchor
+  buttonRef?: Ref<HTMLButtonElement>
 }
 
 /**
@@ -12,7 +14,7 @@ interface OffButtonProps {
  * the pointer or focus (WCAG 1.4.13), and does nothing else while the reason shows. Hovering or focusing the
  * button again brings it back.
  */
-export function OffButton({ children, reason, tipId, pressed }: OffButtonProps) {
+export function OffButton({ children, reason, tipId, pressed, className, buttonRef }: OffButtonProps) {
   const anchorRef = useRef<HTMLSpanElement>(null)
   const [dismissed, setDismissed] = useState(false)
 
@@ -36,7 +38,14 @@ export function OffButton({ children, reason, tipId, pressed }: OffButtonProps) 
       onMouseEnter={() => setDismissed(false)}
       onFocus={() => setDismissed(false)}
     >
-      <button type="button" aria-pressed={pressed} aria-disabled="true" aria-describedby={tipId}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={className}
+        aria-pressed={pressed}
+        aria-disabled="true"
+        aria-describedby={tipId}
+      >
         {children}
       </button>
       <span className="tip" role="tooltip" id={tipId}>

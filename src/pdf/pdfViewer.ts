@@ -16,6 +16,9 @@ export interface ZoomState {
   scale: number // 1 = 100%
 }
 
+/** What moved the view on purpose: a link on the pages, an outline item, search going to a match, or anything else. */
+export type JumpKind = 'link' | 'outline' | 'match' | 'other'
+
 export interface FindResult {
   state: 'pending' | 'found' | 'notFound'
   current: number // 1-based; 0 while no match is selected
@@ -32,7 +35,7 @@ export interface PdfEvents {
    * Sent just before the view moves on purpose: to a page, a place, an outline item or link, a search match,
    * or by zooming or a new width. Not for Previous and Next page, which are ordinary reading.
    */
-  onJump: () => void
+  onJump: (kind: JumpKind) => void
 }
 
 export interface PdfControls {
@@ -106,7 +109,7 @@ export async function showPdf(
   // pdf.js's own resize observer doesn't fit the pages to a new width or draw pages that newly come into view.
   let width = container.offsetWidth
   const resizeObserver = new ResizeObserver(() => {
-    if (ready && container.offsetWidth !== width) events.onJump()
+    if (ready && container.offsetWidth !== width) events.onJump('other')
     if (container.offsetWidth !== width && viewer.currentScaleValue === FIT_WIDTH) viewer.currentScaleValue = FIT_WIDTH
     width = container.offsetWidth
     viewer.update()
@@ -128,14 +131,14 @@ export async function showPdf(
   // pdf.js's own goToDestination leaves a listener behind that moves focus into the target page the next time
   // its text is drawn, for example after a zoom long after the jump. This one jumps without it, for outline
   // items and for links on the pages, and leaves focus on the pages.
-  async function goToDestination(dest: string | unknown[]): Promise<void> {
+  async function goToDestination(dest: string | unknown[], kind: JumpKind): Promise<void> {
     try {
       const destArray = typeof dest === 'string' ? await pdfDocument.getDestination(dest) : dest
       const target: unknown = destArray?.[0] // the page: a reference to it, or its index
       const pageIndex =
         typeof target === 'object' && target !== null ? await pdfDocument.getPageIndex(target as PageRef) : target
       if (!destArray || typeof pageIndex !== 'number' || signal.aborted) return
-      events.onJump()
+      events.onJump(kind)
       // ignoreDestinationZoom keeps the student's zoom when a link or outline item carries its own.
       viewer.scrollPageIntoView({ pageNumber: pageIndex + 1, destArray, ignoreDestinationZoom: true })
       container.focus({ preventScroll: true })
@@ -143,7 +146,7 @@ export async function showPdf(
       if (!signal.aborted) console.error(error) // a reference to a page the PDF doesn't have
     }
   }
-  linkService.goToDestination = goToDestination
+  linkService.goToDestination = (dest) => goToDestination(dest, 'link')
 
   const currentZoom = (): Zoom => (viewer.currentScaleValue === FIT_WIDTH ? FIT_WIDTH : viewer.currentScale)
   const zoomState = (): ZoomState => ({ scale: viewer.currentScale })
@@ -206,7 +209,7 @@ export async function showPdf(
       else if (state === FindState.NOT_FOUND) findState = 'notFound'
       else {
         findState = 'found' // FOUND, or WRAPPED round the end of the PDF
-        if (searching) events.onJump() // pdf.js goes to the match's page straight after this
+        if (searching) events.onJump('match') // pdf.js goes to the match's page straight after this
       }
       events.onFindResult({ state: findState, ...matchesCount })
     },
@@ -226,7 +229,7 @@ export async function showPdf(
   // pdf.js scrolls a match into place once its page's text is drawn, which can be a while after it went to the page.
   const scrollMatchIntoView = findController.scrollMatchIntoView.bind(findController)
   findController.scrollMatchIntoView = (match) => {
-    events.onJump()
+    events.onJump('match')
     scrollMatchIntoView(match)
   }
 
@@ -252,32 +255,32 @@ export async function showPdf(
   function zoomTo(scale: number) {
     const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, scale))
     if (clamped === viewer.currentScale) return
-    events.onJump()
+    events.onJump('other')
     viewer.currentScale = clamped
   }
 
   return {
     goToPage: (pageNumber) => {
-      events.onJump()
+      events.onJump('other')
       viewer.currentPageNumber = pageNumber
     },
     turnPage: (pageNumber) => {
       viewer.currentPageNumber = pageNumber
     },
     goToLocation: ({ pageNumber, left, top }) => {
-      events.onJump()
+      events.onJump('other')
       viewer.scrollPageIntoView({
         pageNumber,
         destArray: [null, { name: 'XYZ' }, left, top, null],
         allowNegativeOffset: true,
       })
     },
-    goToDestination: (dest) => void goToDestination(dest),
+    goToDestination: (dest) => void goToDestination(dest, 'outline'),
     zoomIn: () => zoomTo(viewer.currentScale * ZOOM_STEP),
     zoomOut: () => zoomTo(viewer.currentScale / ZOOM_STEP),
     fitWidth: () => {
       if (viewer.currentScaleValue === FIT_WIDTH) return
-      events.onJump()
+      events.onJump('other')
       viewer.currentScaleValue = FIT_WIDTH
     },
     find: (query, { again, previous }) => {

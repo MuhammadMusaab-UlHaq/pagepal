@@ -1,6 +1,14 @@
-import { useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { CameraOffIcon, FitWidthIcon, NextIcon, PreviousIcon, ZoomInIcon, ZoomOutIcon } from '../components/icons.tsx'
+import {
+  BackIcon,
+  CameraOffIcon,
+  FitWidthIcon,
+  NextIcon,
+  PreviousIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from '../components/icons.tsx'
 import { ZOOM_MAX, ZOOM_MIN } from '../limits.ts'
 import type { PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { OffButton } from './OffButton.tsx'
@@ -12,6 +20,9 @@ interface ControlBarProps {
   controls: PdfControls | null // null until the pages show
   pageNumber: number
   pageCount: number
+  onGoToPage: (pageNumber: number) => void // from the page box
+  backLabel: string | null // what Back says, such as "Back to page 3"; null with nothing to go back to
+  onBack: () => void
   zoom: ZoomState | null
   outlineOpen: boolean
   onToggleOutline: () => void
@@ -34,6 +45,9 @@ export function ControlBar({
   controls,
   pageNumber,
   pageCount,
+  onGoToPage,
+  backLabel,
+  onBack,
   zoom,
   outlineOpen,
   onToggleOutline,
@@ -45,6 +59,7 @@ export function ControlBar({
 }: ControlBarProps) {
   const [pageDraft, setPageDraft] = useState<string | null>(null) // what's typed in the page box, until it's used
   const [pageCountNotice, setPageCountNotice] = useState('') // read out after a page number the PDF doesn't have
+  const backButtonRef = useRef<HTMLButtonElement>(null)
 
   const atFirstPage = !controls || pageNumber <= 1
   const atLastPage = !controls || pageNumber >= pageCount
@@ -56,9 +71,16 @@ export function ControlBar({
     if (pageDraft === null) return
     const typed = pageDraft.trim()
     const page = Number(typed)
-    if (/^\d+$/.test(typed) && page >= 1 && page <= pageCount) controls?.goToPage(page)
+    if (/^\d+$/.test(typed) && page >= 1 && page <= pageCount) onGoToPage(page)
     else if (typed !== '') setPageCountNotice(`This PDF has ${pageCount} page${pageCount === 1 ? '' : 's'}.`)
     setPageDraft(null)
+  }
+
+  function back() {
+    // With nothing left to go back to, the button is swapped for one that says so, which keeps the focus.
+    const hadFocus = document.activeElement === backButtonRef.current
+    flushSync(onBack)
+    if (hadFocus) backButtonRef.current?.focus()
   }
 
   function onPageKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -120,6 +142,30 @@ export function ControlBar({
         ) : (
           <OffButton tipId="search-off" reason="Search is off: PagePal found no readable text in this PDF.">
             Search
+          </OffButton>
+        )}
+        {/* Not PDF-only: Back works in both views */}
+        {backLabel ? (
+          <button
+            ref={backButtonRef}
+            type="button"
+            className="with-icon"
+            aria-label={backLabel}
+            title={backLabel}
+            onClick={back}
+          >
+            <BackIcon />
+            Back
+          </button>
+        ) : (
+          <OffButton
+            tipId="back-off"
+            reason="Nothing to go back to. The outline, search, page box and links save your place here."
+            className="with-icon"
+            buttonRef={backButtonRef}
+          >
+            <BackIcon />
+            Back
           </OffButton>
         )}
       </div>

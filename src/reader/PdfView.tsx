@@ -1,6 +1,13 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffectEvent, useLayoutEffect, type RefObject } from 'react'
-import { showPdf, type FindResult, type PdfControls, type PdfEvents, type ZoomState } from '../pdf/pdfViewer.ts'
+import {
+  showPdf,
+  type FindResult,
+  type JumpKind,
+  type PdfControls,
+  type PdfEvents,
+  type ZoomState,
+} from '../pdf/pdfViewer.ts'
 import type { PdfLocation } from '../types.ts'
 
 interface PdfViewProps {
@@ -14,7 +21,7 @@ interface PdfViewProps {
   onZoomChange: (zoom: ZoomState) => void
   onLocationChange: (location: PdfLocation) => void
   onFindResult: (result: FindResult) => void
-  onJump: () => void
+  onJump: (kind: JumpKind) => void
 }
 
 /** The PDF's real pages. pdf.js fills the div, so React renders nothing into it. */
@@ -39,7 +46,7 @@ export function PdfView({ pdfDocument, start, label, pagesRef, ...handlers }: Pd
       onLocationChange: (location) => locationChanged(location),
       onFindResult: (result) => findResultCame(result),
       onRenderError: () => fail(), // pdf.js has already logged it
-      onJump: () => jumped(),
+      onJump: (kind) => jumped(kind),
     }
     showPdf(container, pdfDocument, start, events, controller.signal).then(
       (controls) => {
