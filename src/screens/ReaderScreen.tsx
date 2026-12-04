@@ -195,8 +195,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const pdfZoom = useRef<Zoom>(position?.view === 'text' ? position.zoom : (pdfStart?.zoom ?? 'page-width'))
   const lastSwitch = useRef<ViewSwitch | null>(null)
   const findOpener = useRef<Element | null>(null) // had focus when the search bar opened
-  const headingRef = useRef<HTMLHeadingElement>(null)
+  const focusOnOpen = useRef(true) // until the view the reader opened with first shows
   const pagesRef = useRef<HTMLDivElement>(null)
+  const textViewRef = useRef<HTMLDivElement>(null)
   const sessionButtonRef = useRef<HTMLButtonElement>(null)
   const undoButtonRef = useRef<HTMLButtonElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
@@ -205,8 +206,18 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   useEffect(() => {
     document.title = `${doc.name} – PagePal`
-    headingRef.current?.focus()
   }, [doc.name])
+
+  // The pages take focus when the reader opens, so the keyboard scrolls them straight away. The PDF view's
+  // pages stay hidden, and can't take focus, until their place is restored.
+  useEffect(() => {
+    if (!focusOnOpen.current || (view === 'pdf' && !controls)) return
+    focusOnOpen.current = false
+    // Not if the student has already put focus somewhere, such as the control bar while the pages loaded.
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    const pages = view === 'pdf' ? pagesRef.current : textViewRef.current
+    pages?.focus({ preventScroll: true })
+  }, [view, controls])
 
   // Leaving the reader, closing the tab or switching away from it sends the place straight away.
   useEffect(() => {
@@ -346,6 +357,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     setOutlineOpen(false)
     setFindOpen(false)
     setFindResult(null)
+    focusOnOpen.current = false
     reportedParagraphId.current = undefined
     markJump({ untilReport: true })
     const here = currentPlace()
@@ -471,7 +483,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   return (
     <div className="reader-layout">
       <main className="reader-main">
-        <h1 ref={headingRef} className="reader-title" tabIndex={-1} title={doc.name}>
+        <h1 className="reader-title" title={doc.name}>
           {doc.name}
         </h1>
         <div className="page-area">
@@ -503,6 +515,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
               sections={doc.sections}
               start={textStart}
               label={`Text of “${doc.name}”`}
+              viewRef={textViewRef}
               onParagraphChange={onParagraphChange}
             />
           )}

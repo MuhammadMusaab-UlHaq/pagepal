@@ -458,9 +458,11 @@ dialog p {
   z-index: 0;
 }
 
-/* Inside the edge, which the page area would otherwise clip. */
+/* Inside the edge, which the page area would otherwise clip. In the muted colour, as it stays on while the
+   student reads. */
 .pdf-pages:focus-visible,
 .text-view:focus-visible {
+  outline-color: var(--muted);
   outline-offset: -3px;
 }
 

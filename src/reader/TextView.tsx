@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, type RefObject } from 'react'
 import type { Section } from '../types.ts'
 
 /** A paragraph stops counting as the one being read once less than this much of it is below the top of the view. */
@@ -13,12 +13,12 @@ interface TextViewProps {
   sections: Section[]
   start: TextStart | null // null starts at the top
   label: string
+  viewRef: RefObject<HTMLDivElement | null> // the scrolling region
   onParagraphChange: (paragraphId: string) => void
 }
 
 /** The PDF's text as large, well-spaced paragraphs. */
-export function TextView({ sections, start, label, onParagraphChange }: TextViewProps) {
-  const viewRef = useRef<HTMLDivElement>(null)
+export function TextView({ sections, start, label, viewRef, onParagraphChange }: TextViewProps) {
   const paragraphChanged = useEffectEvent(onParagraphChange)
 
   // Declared before the reporting effect, so the first paragraph that one reports is the one scrolled to here.
@@ -29,7 +29,7 @@ export function TextView({ sections, start, label, onParagraphChange }: TextView
     const title = paragraph?.previousElementSibling
     const target = title instanceof HTMLHeadingElement ? title : paragraph
     target?.scrollIntoView({ block: 'start' })
-  }, [start])
+  }, [start, viewRef])
 
   useEffect(() => {
     const view = viewRef.current
@@ -58,7 +58,7 @@ export function TextView({ sections, start, label, onParagraphChange }: TextView
       view.removeEventListener('scroll', onScroll)
       cancelAnimationFrame(frame)
     }
-  }, [])
+  }, [viewRef])
 
   return (
     <div ref={viewRef} className="text-view" role="region" aria-label={label} tabIndex={0}>
