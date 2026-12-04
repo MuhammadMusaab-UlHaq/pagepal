@@ -265,6 +265,109 @@ describe('ending', () => {
   })
 })
 
+describe('ending with End session, which can be undone', () => {
+  function sessionEndedCount() {
+    return loggedTypes().filter((type) => type === 'sessionEnded').length
+  }
+
+  it('Undo brings back a running session, and its offer, with nothing ended in the log', async () => {
+    await startSession()
+    await readTo(3)
+    setHidden(true)
+    await wait(40)
+    setHidden(false) // a recap is offered on return
+    const offerId = session.getSnapshot().offer?.intervention.id
+    expect(offerId).toBeDefined()
+
+    session.endSoftly()
+    expect(session.getSnapshot()).toMatchObject({ status: 'ended', canUndoEnd: true, offer: null })
+    await wait(10)
+    session.undoEnd(DOC)
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', canUndoEnd: false })
+    expect(session.getSnapshot().offer?.intervention.id).toBe(offerId)
+    await wait(10)
+    expect(loggedTypes().slice(-2)).toEqual(['paused', 'resumed'])
+    expect(sessionEndedCount()).toBe(0)
+    expect(loggedTypes()).not.toContain('interventionAnswered')
+  })
+
+  it('Undo leaves a session that was paused paused', async () => {
+    await startSession()
+    session.pause()
+    session.endSoftly()
+    session.undoEnd(DOC)
+    expect(session.getSnapshot()).toMatchObject({ status: 'paused', canUndoEnd: false })
+    await wait(10)
+    expect(loggedTypes()).toEqual(['paused'])
+  })
+
+  it('becomes final, sent once, when another session starts', async () => {
+    await startSession()
+    session.endSoftly()
+    await startSession()
+    await wait(10)
+    expect(sessionEndedCount()).toBe(1)
+    expect(server.sends.filter((send) => send.sessionId === 's1').flatMap((send) => send.events).at(-1)?.type).toBe(
+      'sessionEnded',
+    )
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', canUndoEnd: false })
+  })
+
+  it('becomes final, sent once, on signing out or when the reader closes', async () => {
+    await startSession()
+    session.endSoftly()
+    await session.end() // signing out waits for this
+    expect(sessionEndedCount()).toBe(1)
+    expect(session.getSnapshot()).toMatchObject({ status: 'ended', canUndoEnd: false })
+    session.readerClosed()
+    await wait(10)
+    expect(sessionEndedCount()).toBe(1)
+
+    await startSession()
+    session.endSoftly()
+    session.readerClosed()
+    await wait(10)
+    expect(sessionEndedCount()).toBe(2)
+  })
+
+  it('becomes final, sent with keepalive, as the page goes away', async () => {
+    await startSession()
+    session.endSoftly()
+    page.dispatchEvent(new Event('pagehide'))
+    await settle()
+    const sent = server.sends.find((send) => send.events.some((event) => event.type === 'sessionEnded'))
+    expect(sent?.keepalive).toBe(true)
+  })
+
+  it('ends at the time End session was pressed, with the open offer expiring then', async () => {
+    await startSession()
+    await readTo(3)
+    setHidden(true)
+    await wait(40)
+    setHidden(false) // a recap is offered on return
+    session.endSoftly()
+    const pressedAt = Date.now()
+    await wait(600)
+    session.readerClosed()
+    await wait(10)
+    expect(logged().slice(-2)).toEqual([
+      { type: 'interventionAnswered', at: pressedAt, interventionId: expect.any(String), response: 'expired' },
+      { type: 'sessionEnded', at: pressedAt },
+    ])
+  })
+
+  it('ends at the pause limit instead, if that passed before End session was pressed', async () => {
+    await startSession()
+    session.pause()
+    const pausedAt = Date.now()
+    vi.setSystemTime(pausedAt + 2 * HOUR_MS)
+    session.endSoftly()
+    session.readerClosed()
+    await wait(10)
+    expect(logged().at(-1)).toEqual({ type: 'sessionEnded', at: pausedAt + HOUR_MS })
+  })
+})
+
 describe('time together', () => {
   it("doesn't count time away from the tab", async () => {
     await startSession()

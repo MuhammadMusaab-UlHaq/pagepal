@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent } from 'react'
+import { useRef, type MouseEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { SessionStatus } from '../attention/session.ts'
 import { OffButton } from './OffButton.tsx'
@@ -6,6 +6,8 @@ import { OffButton } from './OffButton.tsx'
 interface SessionControlsProps {
   status: SessionStatus // of this PDF's session; 'none' when the open session is on another PDF
   hasText: boolean
+  mainButtonRef: RefObject<HTMLButtonElement | null> // Start session, Pause or Resume
+  undoButtonRef: RefObject<HTMLButtonElement | null> // in Messages, where focus goes after End session
   onStart: () => void
   onPause: () => void
   onResume: () => void
@@ -13,11 +15,20 @@ interface SessionControlsProps {
 }
 
 /**
- * Start session, or Pause / Resume and End session, at the right end of the control bar. The first button is
- * one element whatever its label, so keyboard focus stays on it after Pause or Resume.
+ * Start session, or End session and Pause / Resume, at the right end of the control bar. The main button is
+ * one element whatever its label, and always last, so it never moves from under the pointer: keyboard focus
+ * stays on it after Pause or Resume, and End session comes and goes to its left.
  */
-export function SessionControls({ status, hasText, onStart, onPause, onResume, onEnd }: SessionControlsProps) {
-  const firstButtonRef = useRef<HTMLButtonElement>(null)
+export function SessionControls({
+  status,
+  hasText,
+  mainButtonRef,
+  undoButtonRef,
+  onStart,
+  onPause,
+  onResume,
+  onEnd,
+}: SessionControlsProps) {
   const endButtonRef = useRef<HTMLButtonElement>(null)
 
   if (!hasText) {
@@ -41,33 +52,34 @@ export function SessionControls({ status, hasText, onStart, onPause, onResume, o
     onClick = onResume
   }
 
-  function onFirstClick(event: MouseEvent) {
+  function onMainClick(event: MouseEvent) {
     if (event.detail > 1) return // the second click of a double-click would undo the first, as Start then Pause
     onClick()
   }
 
-  function end() {
-    // End session goes away with the session, so focus moves to the button that now says Start session.
+  function end(event: MouseEvent) {
+    if (event.detail > 1) return
+    // End session goes away with the session, so focus moves to Undo end session, in Messages.
     const hadFocus = document.activeElement === endButtonRef.current
     flushSync(onEnd)
-    if (hadFocus) firstButtonRef.current?.focus()
+    if (hadFocus) undoButtonRef.current?.focus()
   }
 
   return (
     <div className="session-controls" role="group" aria-label="Study session">
-      <button
-        ref={firstButtonRef}
-        type="button"
-        className={status === 'running' ? undefined : 'primary'}
-        onClick={onFirstClick}
-      >
-        {label}
-      </button>
       {open && (
         <button ref={endButtonRef} type="button" onClick={end}>
           End session
         </button>
       )}
+      <button
+        ref={mainButtonRef}
+        type="button"
+        className={status === 'running' ? 'session-main' : 'session-main primary'}
+        onClick={onMainClick}
+      >
+        {label}
+      </button>
     </div>
   )
 }

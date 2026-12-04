@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { SessionOffer, SessionStatus } from '../attention/session.ts'
@@ -20,6 +20,7 @@ interface BuddyPanelProps {
   otherPausedMinutes: number | null // a session paused on another PDF, if there is one
   endedAfterPauseLimit: number | null // minutes of the last session, if it ended after its pause passed the limit
   offer: SessionOffer | null
+  canUndoEnd: boolean // after End session, until the end is final
   accepted: { kind: InterventionKind; at: EpochMs } | null // after Yes, until the next offer or Close
   notNow: InterventionKind | null // after Not now, until the next offer or a change of session
   saveFailing: boolean
@@ -28,6 +29,8 @@ interface BuddyPanelProps {
   onYes: (offer: SessionOffer) => void
   onNotNow: (offer: SessionOffer) => void
   onCloseAccepted: () => void
+  undoButtonRef: RefObject<HTMLButtonElement | null>
+  onUndoEnd: () => void
 }
 
 /** The right column: the buddy on top, then Messages. Text only for now, and nothing in it moves. */
@@ -39,6 +42,7 @@ export function BuddyPanel({
   otherPausedMinutes,
   endedAfterPauseLimit,
   offer,
+  canUndoEnd,
   accepted,
   notNow,
   saveFailing,
@@ -47,6 +51,8 @@ export function BuddyPanel({
   onYes,
   onNotNow,
   onCloseAccepted,
+  undoButtonRef,
+  onUndoEnd,
 }: BuddyPanelProps) {
   const messagesRef = useRef<HTMLElement>(null)
   const messagesHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -54,6 +60,7 @@ export function BuddyPanel({
   const offerNewsRef = useRef<HTMLParagraphElement>(null)
   const sessionNewsRef = useRef<HTMLParagraphElement>(null)
   const lastStatus = useRef(status)
+  const couldUndoEnd = useRef(canUndoEnd)
 
   // Only the ask is read out when an offer comes; the rest is in the card. Focus never moves to it.
   const offerId = offer?.intervention.id ?? null
@@ -61,22 +68,28 @@ export function BuddyPanel({
   useEffect(() => announce(offerNewsRef.current, ask === null ? '' : `Your buddy, in Messages: ${ask}`), [offerId, ask])
 
   /** What to read out when the session's status changes from `before`; '' for nothing. */
-  const sessionNews = useEffectEvent((before: SessionStatus): string => {
+  const sessionNews = useEffectEvent((before: SessionStatus, undone: boolean): string => {
+    if (undone) return status === 'running' ? 'Session resumed.' : 'Session back, still paused.'
     if (status === 'running') return before === 'paused' ? 'Session resumed.' : 'Session started.'
     if (status === 'paused' && before === 'running') return 'Session paused.'
     if (status === 'ended' && (before === 'running' || before === 'paused')) {
-      return `Session ended after ${activeMinutes === 0 ? 'less than a minute' : `${activeMinutes} min`}.`
+      const ended = `Session ended after ${activeMinutes === 0 ? 'less than a minute' : `${activeMinutes} min`}.`
+      if (!canUndoEnd) return ended
+      const undo = 'You can undo it in Messages until you start a new session or leave this PDF.'
+      return `${ended} Ended it by mistake? ${undo}`
     }
     return ''
   })
 
   useEffect(() => {
     const before = lastStatus.current
+    const undone = couldUndoEnd.current && status !== 'ended'
     lastStatus.current = status
+    couldUndoEnd.current = canUndoEnd
     if (status === before) return
-    const news = sessionNews(before)
+    const news = sessionNews(before, undone)
     if (news) return announce(sessionNewsRef.current, news)
-  }, [status])
+  }, [status, canUndoEnd])
 
   /**
    * The button pressed goes away with the card, so focus moves on, but only if it was in Messages. A new offer
@@ -110,6 +123,20 @@ export function BuddyPanel({
       )
     }
     if (notNow) return <p>{notNowText(notNow)}</p>
+    if (canUndoEnd) {
+      return (
+        <>
+          <p id="session-ended">
+            Session ended. Ended it by mistake? You can undo until you start a new session or leave this PDF.
+          </p>
+          <div className="offer-actions">
+            <button ref={undoButtonRef} type="button" aria-describedby="session-ended" onClick={onUndoEnd}>
+              Undo end session
+            </button>
+          </div>
+        </>
+      )
+    }
     return <p>{noOfferText()}</p>
   }
 

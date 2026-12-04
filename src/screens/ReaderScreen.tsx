@@ -1,5 +1,6 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { ApiError, getDoc, getDocFile, UNREACHABLE_MESSAGE } from '../api.ts'
 import * as session from '../attention/session.ts'
 import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
@@ -196,6 +197,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const findOpener = useRef<Element | null>(null) // had focus when the search bar opened
   const headingRef = useRef<HTMLHeadingElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
+  const sessionButtonRef = useRef<HTMLButtonElement>(null)
+  const undoButtonRef = useRef<HTMLButtonElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const searchButtonRef = useRef<HTMLButtonElement>(null)
@@ -395,9 +398,10 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     }
   }
 
-  function endSession() {
-    setAccepted(null)
-    void session.end()
+  /** The Undo button goes away, so focus moves to Pause or Resume. */
+  function undoEnd() {
+    flushSync(() => session.undoEnd(doc))
+    sessionButtonRef.current?.focus()
   }
 
   /**
@@ -460,6 +464,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   // A session open on another PDF shows here as none: Start session ends it and starts one on this PDF.
   const sessionStatus = sessionNow.docId === doc.id ? sessionNow.status : 'none'
   const offer = sessionNow.docId === doc.id ? sessionNow.offer : null
+  const canUndoEnd = sessionNow.docId === doc.id && sessionNow.canUndoEnd
   const otherPausedMinutes =
     sessionNow.docId !== doc.id && sessionNow.status === 'paused' ? sessionNow.activeMinutes : null
 
@@ -524,10 +529,12 @@ function Reader({ opened, onCantShow }: ReaderProps) {
             <SessionControls
               status={sessionStatus}
               hasText={hasText}
+              mainButtonRef={sessionButtonRef}
+              undoButtonRef={undoButtonRef}
               onStart={() => void startSession()}
               onPause={session.pause}
               onResume={() => session.resume(doc)}
-              onEnd={endSession}
+              onEnd={session.endSoftly}
             />
           }
         />
@@ -540,6 +547,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         otherPausedMinutes={otherPausedMinutes}
         endedAfterPauseLimit={sessionNow.endedAfterPauseLimit}
         offer={offer}
+        canUndoEnd={canUndoEnd}
         accepted={sessionStatus === 'running' || sessionStatus === 'paused' ? accepted : null}
         notNow={notNow}
         saveFailing={saveFailing}
@@ -551,6 +559,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           setNotNow(intervention.kind)
         }}
         onCloseAccepted={() => setAccepted(null)}
+        undoButtonRef={undoButtonRef}
+        onUndoEnd={undoEnd}
       />
     </div>
   )

@@ -37,6 +37,7 @@ export interface SessionSnapshot {
   docId: string | null      // the PDF the session belongs to; null with status 'none'
   activeMinutes: number     // whole minutes not paused or away, across the whole session
   offer: SessionOffer | null
+  canUndoEnd: boolean       // shown as ended by endSoftly(), which undoEnd() can still take back
   logFailing: boolean       // the last try to save the log failed; it is retried every LOG_SEND_INTERVAL_S
   // Whole minutes not paused or away of the last session, when it ended because its pause passed
   // SESSION_PAUSE_LIMIT_S; null otherwise, and once another session starts.
@@ -50,6 +51,9 @@ interface Current {
   activeMs: number     // not away, up to runningSince
   runningSince: EpochMs | null
   awaySince: EpochMs | null // the context layer's state has been away since then; not yet taken off activeMs
+  // Set by endSoftly(): the status it came from, and when End session was pressed. Paused meanwhile, and shown
+  // as ended.
+  softEnded: { from: 'running' | 'paused'; at: EpochMs } | null
   pausedAt: EpochMs | null
   layer: ContextLayer | null // made on start, or on the first resume after a reload
   offer: SessionOffer | null
@@ -110,9 +114,13 @@ export function loadOpenSession(): Promise<void> {
   return loading
 }
 
-/** Forgets the reader's paragraph, so a stale one from this PDF or another never starts the next session. */
+/**
+ * Forgets the reader's paragraph, so a stale one from this PDF or another never starts the next session. A soft
+ * end becomes final.
+ */
 export function readerClosed(): void {
   lastParagraphId = null
+  if (current?.softEnded) void end()
 }
 
 /**
@@ -135,6 +143,7 @@ export async function start(doc: StudyDoc, readerGone: AbortSignal): Promise<voi
       activeMs: 0,
       runningSince: null,
       awaySince: null,
+      softEnded: null,
       pausedAt: null,
       layer: null,
       offer: null,
@@ -165,7 +174,7 @@ export function pause(): void {
 
 /** Resumes a paused session on its own PDF. One paused for longer than SESSION_PAUSE_LIMIT_S ends instead. */
 export function resume(doc: StudyDoc): void {
-  if (current?.status !== 'paused' || current.docId !== doc.id) return
+  if (current?.status !== 'paused' || current.docId !== doc.id || current.softEnded !== null) return
   const now = Date.now()
   if (pauseLimitPassedAt(current, now) !== null) {
     void endAfterPauseLimit(current)
@@ -177,23 +186,46 @@ export function resume(doc: StudyDoc): void {
 }
 
 /**
- * Ends the session; an unanswered offer expires. One paused past SESSION_PAUSE_LIMIT_S ended when it passed it.
- * Resolves once the log is sent (or failed to send), also when called again meanwhile.
+ * Ends the session, or makes a soft end final; an unanswered offer expires. One paused past
+ * SESSION_PAUSE_LIMIT_S ended when it passed it, and a soft end when End session was pressed, whichever came
+ * first. Resolves once the log is sent (or failed to send), also when called again meanwhile.
  */
 export function end(): Promise<void> {
   if (!current || current.status === 'ended') return endSent
   const session = current
   const now = Date.now()
-  const at = pauseLimitPassedAt(session, now) ?? now
+  const at = Math.min(pauseLimitPassedAt(session, now) ?? now, session.softEnded?.at ?? now)
   if (session.status === 'running') stop(session, at)
   logReplayGaps(session, at)
   handle(session, session.layer?.end(at) ?? [])
   log({ type: 'sessionEnded', at })
   session.status = 'ended'
+  session.softEnded = null
   session.offer = null
   publish()
   endSent = flush()
   return endSent
+}
+
+/**
+ * The End session button. The session pauses and shows as ended, but only the pause is logged, so undoEnd()
+ * can take it back. end() makes it final: when another session starts, the reader closes, the student signs
+ * out or the page goes away.
+ */
+export function endSoftly(): void {
+  if (!current || current.status === 'ended' || current.softEnded !== null) return
+  current.softEnded = { from: current.status, at: Date.now() }
+  if (current.status === 'running') pause()
+  else publish()
+}
+
+/** Takes back endSoftly(): a session that was running resumes, as with resume(), and a paused one stays paused. */
+export function undoEnd(doc: StudyDoc): void {
+  if (current?.status !== 'paused' || current.softEnded === null) return
+  const wasRunning = current.softEnded.from === 'running'
+  current.softEnded = null
+  if (wasRunning) resume(doc)
+  publish()
 }
 
 /** The student's answer to the offer on screen. */
@@ -402,6 +434,7 @@ function replay(open: OpenSession): Current {
     activeMs,
     runningSince: null,
     awaySince: null,
+    softEnded: null,
     pausedAt,
     layer: null,
     offer: null,
@@ -498,6 +531,7 @@ function installListeners(): void {
   listenersInstalled = true
   window.addEventListener('pagehide', () => {
     pause()
+    if (current?.softEnded) void end()
     // Straight away, not after a send in progress: the page may be gone before that one answers.
     void sendQueued(true)
   })
@@ -535,11 +569,14 @@ function activeMinutes(session: Current, now: EpochMs): number {
 }
 
 function makeSnapshot(now: EpochMs): SessionSnapshot {
+  // The offer stays open in the context layer, for Undo.
+  const softEnded = current?.status === 'paused' && current.softEnded !== null
   return {
-    status: current?.status ?? 'none',
+    status: softEnded ? 'ended' : (current?.status ?? 'none'),
     docId: current?.docId ?? null,
     activeMinutes: current ? activeMinutes(current, now) : 0,
-    offer: current?.offer ?? null,
+    offer: softEnded ? null : (current?.offer ?? null),
+    canUndoEnd: softEnded,
     logFailing,
     endedAfterPauseLimit,
   }
