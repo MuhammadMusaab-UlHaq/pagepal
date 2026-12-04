@@ -59,6 +59,7 @@ export class ContextLayer {
   private hidden = false
   private blurred = false
   private elsewhereSince: EpochMs | null = null
+  private hiddenAt: EpochMs | null = null // when the tab was first hidden while elsewhere; null if it wasn't
   private elsewhereLevel: 'none' | 'drifted' | 'away' = 'none'
   private leftAtIndex: number | null = null
   private lastInputAt: EpochMs
@@ -159,6 +160,7 @@ export class ContextLayer {
     this.hidden = false
     this.blurred = false
     this.elsewhereSince = null
+    this.hiddenAt = null
     this.elsewhereLevel = 'none'
     this.lastInputAt = now
     this.idleReported = false
@@ -186,6 +188,7 @@ export class ContextLayer {
 
   private elsewhereChanged(at: EpochMs, out: LayerOutput[]): void {
     const elsewhere = this.hidden || this.blurred
+    if (this.hidden) this.hiddenAt ??= at
     if (elsewhere && this.elsewhereSince === null) {
       this.elsewhereSince = at
       this.leftAtIndex = this.currentIndex
@@ -197,7 +200,9 @@ export class ContextLayer {
     // Back. Thresholds crossed since the last tick count first.
     this.checkElsewhere(at, out)
     const goneMs = at - this.elsewhereSince
+    const wasHidden = this.hiddenAt !== null
     this.elsewhereSince = null
+    this.hiddenAt = null
     this.elsewhereLevel = 'none'
     this.lastInputAt = at
     if (goneMs < SIGNAL_PERSIST_S * 1000) {
@@ -206,7 +211,7 @@ export class ContextLayer {
     }
     this.idleReported = false
     this.setState('focused', `Back after ${formatDuration(goneMs)} on another tab or app`, at, out)
-    if (goneMs < RECAP_AFTER_AWAY_S * 1000) return
+    if (!wasHidden || goneMs < RECAP_AFTER_AWAY_S * 1000) return
     const ids = this.recapIds(this.leftAtIndex)
     this.tryOffer('recap', 'cameBack', ids, at, out, {
       detected: `You were on another tab or app for ${formatDuration(goneMs)}`,
@@ -219,14 +224,17 @@ export class ContextLayer {
   private checkElsewhere(now: EpochMs, out: LayerOutput[]): void {
     if (this.elsewhereSince === null) return
     const driftedAt = this.elsewhereSince + SIGNAL_PERSIST_S * 1000
-    const awayAt = this.elsewhereSince + AWAY_AFTER_S * 1000
+    // With only the window blurred the page still shows, perhaps beside the student's notes, so that is never
+    // away and earns no recap. Once the tab has been hidden, the whole stretch counts: away comes when it is
+    // AWAY_AFTER_S long, or when the tab hides if that is later.
+    const awayAt = this.hiddenAt === null ? null : Math.max(this.elsewhereSince + AWAY_AFTER_S * 1000, this.hiddenAt)
     if (this.elsewhereLevel === 'none' && now >= driftedAt) {
       this.elsewhereLevel = 'drifted'
       this.setState('drifted', `On another tab or app for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`, driftedAt, out)
     }
-    if (this.elsewhereLevel === 'drifted' && now >= awayAt) {
+    if (this.elsewhereLevel === 'drifted' && awayAt !== null && now >= awayAt) {
       this.elsewhereLevel = 'away'
-      this.setState('away', `On another tab or app for ${formatDuration(AWAY_AFTER_S * 1000)}`, awayAt, out)
+      this.setState('away', `On another tab or app for ${formatDuration(awayAt - this.elsewhereSince)}`, awayAt, out)
     }
   }
 

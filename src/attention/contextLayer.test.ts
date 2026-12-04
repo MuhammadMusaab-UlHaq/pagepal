@@ -148,16 +148,71 @@ describe('on another tab or app', () => {
   it('away after 2 min, then a recap on return', () => {
     const t = setup()
     readThrough(t, 3)
-    t.leave('app')
+    t.leave()
     t.wait(119)
     expect(t.states()).toEqual(['drifted'])
     t.wait(1)
     expect(t.states()).toEqual(['drifted', 'away'])
     expect(t.outputs[1]).toMatchObject({ reason: 'On another tab or app for 2 minutes' })
     t.wait(10)
-    t.come_back('app')
+    t.come_back()
     expect(t.states()).toEqual(['drifted', 'away', 'focused'])
     expect(t.offers()[0].intervention.whyNow.detected).toBe('You were on another tab or app for 2 minutes 10 seconds')
+  })
+
+  it('3 min on another tab: away, then a recap on return', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave()
+    t.wait(180)
+    t.come_back()
+    expect(t.states()).toEqual(['drifted', 'away', 'focused'])
+    expect(t.offers()).toHaveLength(1)
+    expect(t.offers()[0].intervention.whyNow.detected).toBe('You were on another tab or app for 3 minutes')
+  })
+
+  it('5 min in another app beside the page, which stays visible: drifted only, and no recap on return', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    t.wait(300)
+    t.come_back('app')
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'On another tab or app for 10 seconds' },
+      { type: 'stateChanged', at: T0 + 315_000, state: 'focused', reason: 'Back after 5 minutes on another tab or app' },
+    ])
+  })
+
+  it('another app, then the tab hidden too: as a hidden tab, counting the whole time since leaving', () => {
+    const t = setup()
+    readThrough(t, 3)
+    const leftAt = t.now
+    t.leave('app')
+    t.wait(180)
+    expect(t.states()).toEqual(['drifted'])
+    t.leave('tab')
+    t.wait(1)
+    // Two minutes had already passed, so away comes as the tab hides.
+    expect(t.outputs.at(-1)).toEqual({
+      type: 'stateChanged',
+      at: leftAt + 180_000,
+      state: 'away',
+      reason: 'On another tab or app for 3 minutes',
+    })
+    t.wait(29)
+    t.come_back('tab')
+    t.come_back('app')
+    expect(t.states()).toEqual(['drifted', 'away', 'focused'])
+    expect(t.offers()[0].intervention.whyNow.detected).toBe('You were on another tab or app for 3 minutes 30 seconds')
+
+    const early = setup()
+    readThrough(early, 3)
+    const earlyLeftAt = early.now
+    early.leave('app')
+    early.wait(30)
+    early.leave('tab')
+    early.wait(100)
+    expect(early.outputs.at(-1)).toMatchObject({ at: earlyLeftAt + 120_000, state: 'away' })
   })
 
   it('counts a tab switch and an app switch that overlap as one time away', () => {
