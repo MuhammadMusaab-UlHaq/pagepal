@@ -95,6 +95,11 @@ async function startSession() {
   await session.start(DOC, new AbortController().signal)
 }
 
+function setHidden(hidden: boolean) {
+  ;(document as unknown as FakeDocument).visibilityState = hidden ? 'hidden' : 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+}
+
 describe("Chrome's own find in Text view", () => {
   it('ignores the window blur its find bar causes', async () => {
     await startSession()
@@ -260,7 +265,54 @@ describe('ending', () => {
   })
 })
 
+describe('time together', () => {
+  it("doesn't count time away from the tab", async () => {
+    await startSession()
+    await wait(60)
+    setHidden(true)
+    await wait(240) // away after 2 minutes, so 2 minutes away
+    setHidden(false)
+    await wait(60)
+    expect(session.getSnapshot().activeMinutes).toBe(4)
+  })
+
+  it('counts the same after a reload, with a pause ending the time away', async () => {
+    await startSession()
+    await wait(60)
+    setHidden(true)
+    await wait(240)
+    session.pause() // as the page closes, still away
+    expect(session.getSnapshot().activeMinutes).toBe(3)
+    await wait(10)
+
+    server.open = { id: 's1', docId: 'doc1', events: [{ type: 'sessionStarted', at: T0, docId: 'doc1' }, ...logged()] }
+    vi.resetModules()
+    session = await import('./session.ts')
+    await session.loadOpenSession()
+    expect(session.getSnapshot()).toMatchObject({ status: 'paused', activeMinutes: 3 })
+  })
+})
+
 describe('the laptop sleeping', () => {
+  it('counts a sleep while away once, when the tab shows again before the first tick', async () => {
+    await startSession()
+    await wait(60)
+    setHidden(true)
+    await wait(180) // away from 3 minutes in
+    vi.setSystemTime(Date.now() + HOUR_MS) // asleep, so no ticks
+    setHidden(false)
+    await wait(1)
+    expect(session.getSnapshot().activeMinutes).toBe(3)
+    session.pause()
+    await wait(10)
+
+    server.open = { id: 's1', docId: 'doc1', events: [{ type: 'sessionStarted', at: T0, docId: 'doc1' }, ...logged()] }
+    vi.resetModules()
+    session = await import('./session.ts')
+    await session.loadOpenSession()
+    expect(session.getSnapshot().activeMinutes).toBe(3)
+  })
+
   it('counts a long gap between ticks as a pause, not as time together', async () => {
     await startSession()
     await wait(30)

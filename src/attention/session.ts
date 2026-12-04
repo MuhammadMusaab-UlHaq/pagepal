@@ -35,11 +35,11 @@ export interface SessionOffer {
 export interface SessionSnapshot {
   status: SessionStatus
   docId: string | null      // the PDF the session belongs to; null with status 'none'
-  activeMinutes: number     // whole minutes not paused, across the whole session
+  activeMinutes: number     // whole minutes not paused or away, across the whole session
   offer: SessionOffer | null
   logFailing: boolean       // the last try to save the log failed; it is retried every LOG_SEND_INTERVAL_S
-  // Whole minutes not paused of the last session, when it ended because its pause passed SESSION_PAUSE_LIMIT_S;
-  // null otherwise, and once another session starts.
+  // Whole minutes not paused or away of the last session, when it ended because its pause passed
+  // SESSION_PAUSE_LIMIT_S; null otherwise, and once another session starts.
   endedAfterPauseLimit: number | null
 }
 
@@ -47,8 +47,9 @@ interface Current {
   id: string
   docId: string | null // null once its PDF was removed
   status: 'running' | 'paused' | 'ended'
-  activeMs: number     // up to runningSince
+  activeMs: number     // not away, up to runningSince
   runningSince: EpochMs | null
+  awaySince: EpochMs | null // the context layer's state has been away since then; not yet taken off activeMs
   pausedAt: EpochMs | null
   layer: ContextLayer | null // made on start, or on the first resume after a reload
   offer: SessionOffer | null
@@ -133,6 +134,7 @@ export async function start(doc: StudyDoc, readerGone: AbortSignal): Promise<voi
       status: 'paused',
       activeMs: 0,
       runningSince: null,
+      awaySince: null,
       pausedAt: null,
       layer: null,
       offer: null,
@@ -246,7 +248,17 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
 
   const controller = new AbortController()
   session.stopRunning = controller
+  let lastTickAt = now
+  // Before anything reaches the layer: after the laptop wakes, the student can come back to the tab before the
+  // first tick, and that return mustn't count the sleep as time away.
+  const checkSlept = (at: EpochMs) => {
+    if (at - lastTickAt > SLEEP_TICK_GAP_S * 1000 && document.visibilityState === 'visible') {
+      slept(session, layer, lastTickAt, at)
+    }
+    lastTickAt = at
+  }
   startSensors((signal) => {
+    checkSlept(signal.at)
     if (signal.type === 'windowFocus') {
       windowBlurred = !signal.focused
       if (!signal.focused && signal.at - browserFindKeyAt <= BROWSER_FIND_BLUR_WAIT_MS) {
@@ -256,13 +268,9 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
     }
     handle(session, layer.signal(signal))
   }, controller.signal)
-  let lastTickAt = now
   const tick = setInterval(() => {
     const tickAt = Date.now()
-    if (tickAt - lastTickAt > SLEEP_TICK_GAP_S * 1000 && document.visibilityState === 'visible') {
-      slept(session, layer, lastTickAt, tickAt)
-    }
-    lastTickAt = tickAt
+    checkSlept(tickAt)
     const before = snapshot.activeMinutes
     handle(session, layer.tick(tickAt))
     if (activeMinutes(session, tickAt) !== before) publish()
@@ -271,9 +279,10 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
   publish()
 }
 
-/** The laptop slept between two ticks. That counts as a pause: nothing could be sensed, and nobody read. */
+/** The laptop slept from `from` to `to`. That counts as a pause: nothing could be sensed, and nobody read. */
 function slept(session: Current, layer: ContextLayer, from: EpochMs, to: EpochMs): void {
   if (session.runningSince !== null) session.activeMs += from - session.runningSince
+  endAway(session, from)
   session.runningSince = to
   layer.pause(from)
   log({ type: 'paused', at: from })
@@ -285,9 +294,17 @@ function slept(session: Current, layer: ContextLayer, from: EpochMs, to: EpochMs
 
 function stop(session: Current, now: EpochMs): void {
   if (session.runningSince !== null) session.activeMs += now - session.runningSince
+  endAway(session, now)
   session.runningSince = null
   session.stopRunning?.abort()
   session.stopRunning = null
+}
+
+/** Time in the away state isn't time together. */
+function endAway(session: Current, at: EpochMs): void {
+  if (session.awaySince === null) return
+  session.activeMs -= at - session.awaySince
+  session.awaySince = null
 }
 
 function handle(session: Current, outputs: LayerOutput[]): void {
@@ -297,6 +314,10 @@ function handle(session: Current, outputs: LayerOutput[]): void {
       offer(session, output.intervention, output.trigger)
     } else {
       log(output)
+      if (output.type === 'stateChanged') {
+        if (output.state === 'away') session.awaySince ??= output.at
+        else endAway(session, output.at)
+      }
       if (output.type === 'interventionAnswered' && session.offer?.intervention.id === output.interventionId) {
         session.offer = null
       }
@@ -344,10 +365,15 @@ async function restore(): Promise<void> {
 function replay(open: OpenSession): Current {
   let activeMs = 0
   let runningSince: EpochMs | null = null
+  let awaySince: EpochMs | null = null
   let pausedAt: EpochMs | null = null
   let lastAt = 0
   let openOfferId: string | null = null
   let state: AttentionState = 'focused'
+  const endAwayAt = (at: EpochMs) => {
+    if (awaySince !== null) activeMs -= at - awaySince
+    awaySince = null
+  }
   for (const event of open.events) {
     lastAt = Math.max(lastAt, event.at)
     if (event.type === 'sessionStarted' || event.type === 'resumed') {
@@ -355,6 +381,7 @@ function replay(open: OpenSession): Current {
       pausedAt = null
     } else if (event.type === 'paused') {
       if (runningSince !== null) activeMs += event.at - runningSince
+      endAwayAt(event.at)
       runningSince = null
       pausedAt = event.at
     } else if (event.type === 'interventionOffered') {
@@ -363,14 +390,18 @@ function replay(open: OpenSession): Current {
       openOfferId = null
     } else if (event.type === 'stateChanged') {
       state = event.state
+      if (event.state === 'away') awaySince ??= event.at
+      else endAwayAt(event.at)
     }
   }
+  endAwayAt(lastAt)
   const session: Current = {
     id: open.id,
     docId: open.docId,
     status: 'paused',
     activeMs,
     runningSince: null,
+    awaySince: null,
     pausedAt,
     layer: null,
     offer: null,
@@ -499,7 +530,8 @@ function forget(): void {
 
 function activeMinutes(session: Current, now: EpochMs): number {
   const running = session.runningSince === null ? 0 : now - session.runningSince
-  return Math.floor((session.activeMs + running) / 60_000)
+  const away = session.awaySince === null ? 0 : now - session.awaySince
+  return Math.floor((session.activeMs + running - away) / 60_000)
 }
 
 function makeSnapshot(now: EpochMs): SessionSnapshot {
