@@ -17,7 +17,7 @@ export const REREAD_SPOT_PARAGRAPHS = 1 // rereads count as the same spot when t
 
 // End of section
 export const QUIZ_MIN_SECTION_S = 120
-export const QUIZ_MIN_PARAGRAPHS = 3
+export const QUIZ_MIN_PARAGRAPHS = 1
 
 // Offers
 export const OFFER_GAP_S = 180

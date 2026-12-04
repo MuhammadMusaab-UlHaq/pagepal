@@ -376,7 +376,7 @@ describe('rereading', () => {
 })
 
 describe('end of section', () => {
-  it('reading on into the next section after 2 min and 3 paragraphs: a quiz on that section', () => {
+  it('reading on into the next section after 2 min: a quiz on that section', () => {
     const t = setup()
     readThrough(t, 5, 25) // 5 paragraphs, 2 min 5 s
     t.read('p6')
@@ -391,9 +391,9 @@ describe('end of section', () => {
           at: T0 + 125_000,
           paragraphIds: ['p1', 'p2', 'p3', 'p4', 'p5'],
           whyNow: {
-            detected: 'You spent 2 minutes 5 seconds on this section and moved on to the next section',
-            threshold: 'After at least 2 minutes and 3 paragraphs in one section',
-            action: 'A short quiz on this section',
+            detected: 'You spent 2 minutes 5 seconds on the section you just finished and moved on to the next section',
+            threshold: 'When you move on from a section after at least 2 minutes in it',
+            action: 'A short quiz on the section you just finished',
           },
         },
       },
@@ -416,19 +416,19 @@ describe('end of section', () => {
     expect(t.offers()[0].intervention.paragraphIds).toEqual(['p6', 'p7', 'p8', 'p9', 'p10'])
   })
 
-  it('no quiz under 2 min, under 3 paragraphs, after a jump, or when going back a section', () => {
+  it('one paragraph read for 2 min is enough for a quiz', () => {
+    const t = setup()
+    t.read('p1')
+    t.wait(125, { input: true })
+    t.read('p6')
+    expect(t.offers().map((offer) => offer.intervention.kind)).toEqual(['quiz'])
+  })
+
+  it('no quiz under 2 min, after a jump, or when going back a section', () => {
     const quick = setup()
     readThrough(quick, 5, 20) // 1 min 40 s
     quick.read('p6')
     expect(quick.offers()).toEqual([])
-
-    const few = setup()
-    few.read('p1')
-    few.wait(100, { input: true })
-    few.read('p2')
-    few.wait(100, { input: true })
-    few.read('p6')
-    expect(few.offers()).toEqual([])
 
     const jumped = setup()
     readThrough(jumped, 5, 30)

@@ -276,12 +276,15 @@ export class ContextLayer {
     const spentMs = at - visit.enteredAt - (this.pausedMs - visit.pausedMsAtEntry)
     if (spentMs < QUIZ_MIN_SECTION_S * 1000 || visit.seen.size < QUIZ_MIN_PARAGRAPHS) return
     const section = this.sections[visit.sectionIndex]
-    const name = section.title === null ? 'this section' : `“${shorten(section.title, SECTION_TITLE_MAX_CHARS)}”`
+    const name =
+      section.title === null ? 'the section you just finished' : `“${shorten(section.title, SECTION_TITLE_MAX_CHARS)}”`
     // A very long section is quizzed on its start; the server takes at most this many paragraphs per offer.
     const ids = section.paragraphs.slice(0, MAX_INTERVENTION_PARAGRAPHS).map((paragraph) => paragraph.id)
+    let minimum = formatDuration(QUIZ_MIN_SECTION_S * 1000)
+    if (QUIZ_MIN_PARAGRAPHS > 1) minimum += ` and ${QUIZ_MIN_PARAGRAPHS} paragraphs`
     this.tryOffer('quiz', 'sectionEnd', ids, at, out, {
       detected: `You spent ${formatDuration(spentMs)} on ${name} and moved on to the next section`,
-      threshold: `After at least ${formatDuration(QUIZ_MIN_SECTION_S * 1000)} and ${QUIZ_MIN_PARAGRAPHS} paragraphs in one section`,
+      threshold: `When you move on from a section after at least ${minimum} in it`,
       action: `A short quiz on ${name}`,
     })
   }
