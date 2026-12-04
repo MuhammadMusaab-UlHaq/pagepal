@@ -13,6 +13,9 @@ dist-ssr
 *.local
 .env
 
+# Accounts and PDFs saved by the PagePal server
+data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

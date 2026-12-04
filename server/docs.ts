@@ -1,0 +1,256 @@
+// The signed-in user's PDFs, the text found in them, and where they stopped reading.
+// Every query checks user_id too: another user's doc is "not found", never "forbidden".
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import express from 'express'
+import type { Response, Router } from 'express'
+import { MAX_DOC_NAME_CHARS, MAX_PDF_BYTES, ZOOM_MAX, ZOOM_MIN } from '../src/limits.ts'
+import type { Box, DocSummary, Paragraph, ReadingPosition, Section, StudyDoc, Zoom } from '../src/types.ts'
+import { currentUser, requireUser } from './auth.ts'
+
+export const SMALL_JSON_LIMIT_BYTES = 16 * 1024
+// base64 makes the PDF a third larger; the extra 16 MiB is room for the text, boxes and thumbnail.
+const UPLOAD_LIMIT_BYTES = Math.ceil((MAX_PDF_BYTES * 4) / 3) + 16 * 1024 * 1024
+const MAX_THUMBNAIL_BYTES = 1024 * 1024
+const PDF_HEADER = Buffer.from('%PDF-')
+// Some PDFs have a few bytes before the header. pdf.js, like other readers, looks for it this far in.
+const PDF_HEADER_SEARCH_BYTES = 1024
+const JPEG_START = Buffer.from([0xff, 0xd8, 0xff])
+const PARAGRAPH_ID_PATTERN = /^p\d{1,7}$/
+
+interface DocRow {
+  id: string
+  name: string
+  added_at: number
+  page_count: number
+  section_count: number
+  paragraph_count: number
+  has_thumbnail: number
+}
+
+interface DocWithPositionRow {
+  id: string
+  name: string
+  added_at: number
+  page_count: number
+  sections: string        // JSON: Section[]
+  position: string | null // JSON: ReadingPosition
+}
+
+interface Upload {
+  name: string
+  pageCount: number
+  sections: Section[]
+  pdf: Buffer
+  thumbnail: Buffer | null
+}
+
+export function docsRouter(db: DatabaseSync): Router {
+  const router = express.Router()
+  router.use(requireUser(db))
+
+  router.post('/', express.json({ limit: UPLOAD_LIMIT_BYTES }), (req, res) => {
+    const upload = readUpload(req.body)
+    if (upload === 'tooLarge') {
+      res.status(413).json({ error: 'tooLarge' })
+      return
+    }
+    if (!upload) {
+      res.status(400).json({ error: 'invalidDoc' })
+      return
+    }
+    const summary: DocSummary = {
+      id: randomUUID(),
+      name: upload.name,
+      addedAt: Date.now(),
+      pageCount: upload.pageCount,
+      sectionCount: upload.sections.length,
+      paragraphCount: upload.sections.reduce((count, section) => count + section.paragraphs.length, 0),
+      hasThumbnail: upload.thumbnail !== null,
+    }
+    db.prepare(
+      `INSERT INTO docs (id, user_id, name, added_at, page_count, section_count, paragraph_count, sections, thumbnail, pdf)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      summary.id,
+      currentUser(res).id,
+      summary.name,
+      summary.addedAt,
+      summary.pageCount,
+      summary.sectionCount,
+      summary.paragraphCount,
+      JSON.stringify(upload.sections),
+      upload.thumbnail,
+      upload.pdf,
+    )
+    res.status(201).json({ doc: summary })
+  })
+
+  router.use(express.json({ limit: SMALL_JSON_LIMIT_BYTES }))
+
+  router.get('/', (_req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT id, name, added_at, page_count, section_count, paragraph_count, thumbnail IS NOT NULL AS has_thumbnail
+         FROM docs WHERE user_id = ? ORDER BY added_at DESC, rowid DESC`,
+      )
+      .all(currentUser(res).id) as unknown as DocRow[]
+    res.json({ docs: rows.map(toSummary) })
+  })
+
+  router.get('/:id', (req, res) => {
+    const row = db
+      .prepare(
+        `SELECT docs.id, docs.name, docs.added_at, docs.page_count, docs.sections, positions.position
+         FROM docs LEFT JOIN positions ON positions.doc_id = docs.id
+         WHERE docs.id = ? AND docs.user_id = ?`,
+      )
+      .get(req.params.id, currentUser(res).id) as DocWithPositionRow | undefined
+    if (!row) return notFound(res)
+    const doc: StudyDoc = {
+      id: row.id,
+      name: row.name,
+      addedAt: row.added_at,
+      pageCount: row.page_count,
+      sections: JSON.parse(row.sections),
+    }
+    const position: ReadingPosition | null = row.position === null ? null : JSON.parse(row.position)
+    res.json({ doc, position })
+  })
+
+  router.get('/:id/file', (req, res) => {
+    const row = db
+      .prepare('SELECT pdf FROM docs WHERE id = ? AND user_id = ?')
+      .get(req.params.id, currentUser(res).id) as { pdf: Uint8Array } | undefined
+    if (!row) return notFound(res)
+    res.type('application/pdf').send(toBuffer(row.pdf))
+  })
+
+  router.get('/:id/thumbnail', (req, res) => {
+    const row = db
+      .prepare('SELECT thumbnail FROM docs WHERE id = ? AND user_id = ?')
+      .get(req.params.id, currentUser(res).id) as { thumbnail: Uint8Array | null } | undefined
+    if (!row?.thumbnail) return notFound(res)
+    res.type('image/jpeg').send(toBuffer(row.thumbnail))
+  })
+
+  router.put('/:id/position', (req, res) => {
+    const row = db
+      .prepare('SELECT page_count FROM docs WHERE id = ? AND user_id = ?')
+      .get(req.params.id, currentUser(res).id) as { page_count: number } | undefined
+    if (!row) return notFound(res)
+    if (!isReadingPosition(req.body, row.page_count)) {
+      res.status(400).json({ error: 'invalidPosition' })
+      return
+    }
+    db.prepare(
+      `INSERT INTO positions (doc_id, position, saved_at) VALUES (?, ?, ?)
+       ON CONFLICT (doc_id) DO UPDATE SET position = excluded.position, saved_at = excluded.saved_at`,
+    ).run(req.params.id, JSON.stringify(req.body), Date.now())
+    res.status(204).end()
+  })
+
+  router.delete('/:id', (req, res) => {
+    const result = db.prepare('DELETE FROM docs WHERE id = ? AND user_id = ?').run(req.params.id, currentUser(res).id)
+    if (result.changes === 0) return notFound(res)
+    res.status(204).end()
+  })
+
+  return router
+}
+
+function notFound(res: Response): void {
+  res.status(404).json({ error: 'notFound' })
+}
+
+function toSummary(row: DocRow): DocSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    addedAt: row.added_at,
+    pageCount: row.page_count,
+    sectionCount: row.section_count,
+    paragraphCount: row.paragraph_count,
+    hasThumbnail: row.has_thumbnail === 1,
+  }
+}
+
+// node:sqlite returns BLOBs as plain Uint8Arrays, which res.send() would turn into JSON.
+function toBuffer(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+}
+
+/** A NewDoc with its files decoded, 'tooLarge' if its PDF is over the limit, or null if anything else is wrong. */
+function readUpload(body: unknown): Upload | 'tooLarge' | null {
+  if (!isRecord(body)) return null
+  const { name, pageCount, sections, pdf, thumbnail } = body
+  if (typeof name !== 'string' || name.length < 1 || name.length > MAX_DOC_NAME_CHARS) return null
+  if (typeof pageCount !== 'number' || !Number.isInteger(pageCount) || pageCount < 1) return null
+  if (!Array.isArray(sections) || !sections.every((section) => isSection(section, pageCount))) return null
+  if (typeof pdf !== 'string' || (thumbnail !== null && typeof thumbnail !== 'string')) return null
+  const pdfBytes = Buffer.from(pdf, 'base64')
+  if (pdfBytes.length > MAX_PDF_BYTES) return 'tooLarge'
+  if (!pdfBytes.subarray(0, PDF_HEADER_SEARCH_BYTES).includes(PDF_HEADER)) return null
+  const thumbnailBytes = thumbnail === null ? null : Buffer.from(thumbnail, 'base64')
+  if (thumbnailBytes && (thumbnailBytes.length > MAX_THUMBNAIL_BYTES || !startsWith(thumbnailBytes, JPEG_START))) {
+    return null
+  }
+  return { name, pageCount, sections, pdf: pdfBytes, thumbnail: thumbnailBytes }
+}
+
+function isSection(value: unknown, pageCount: number): value is Section {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    (value.title === null || typeof value.title === 'string') &&
+    (value.titleBox === null || isBox(value.titleBox, pageCount)) &&
+    Array.isArray(value.paragraphs) &&
+    value.paragraphs.every((paragraph) => isParagraph(paragraph, pageCount))
+  )
+}
+
+function isParagraph(value: unknown, pageCount: number): value is Paragraph {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.text === 'string' &&
+    isPageNumber(value.page, pageCount) &&
+    Array.isArray(value.boxes) &&
+    value.boxes.length > 0 &&
+    value.boxes.every((box) => isBox(box, pageCount))
+  )
+}
+
+function isBox(value: unknown, pageCount: number): value is Box {
+  return (
+    isRecord(value) &&
+    isPageNumber(value.page, pageCount) &&
+    [value.left, value.bottom, value.right, value.top].every(Number.isFinite)
+  )
+}
+
+function isReadingPosition(value: unknown, pageCount: number): value is ReadingPosition {
+  if (!isRecord(value)) return false
+  if (value.view === 'text') {
+    return typeof value.paragraphId === 'string' && PARAGRAPH_ID_PATTERN.test(value.paragraphId) && isZoom(value.zoom)
+  }
+  if (value.view !== 'pdf' || !isRecord(value.location)) return false
+  const { pageNumber, left, top, zoom } = value.location
+  return isPageNumber(pageNumber, pageCount) && Number.isFinite(left) && Number.isFinite(top) && isZoom(zoom)
+}
+
+function isZoom(value: unknown): value is Zoom {
+  return value === 'page-width' || (typeof value === 'number' && value >= ZOOM_MIN && value <= ZOOM_MAX)
+}
+
+function isPageNumber(value: unknown, pageCount: number): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= pageCount
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function startsWith(bytes: Buffer, start: Buffer): boolean {
+  return bytes.subarray(0, start.length).equals(start)
+}

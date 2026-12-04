@@ -1,8 +1,742 @@
 :root {
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
-  color-scheme: light dark;
+  color-scheme: light dark; /* theme.ts always sets light or dark inline on <html>; this is the fallback */
+  /* One accent. Text, muted and accent are at least 5.8:1 on page, surface and tint in both schemes;
+     --line is only decoration. */
+  --page: light-dark(#f7f6f2, #18191c);
+  --surface: light-dark(#ffffff, #232529);
+  --tint: light-dark(#ecebe6, #2e3035); /* hover, notices and empty thumbnails */
+  --text: light-dark(#1f2023, #e8e6e1);
+  --muted: light-dark(#53565c, #b2b0aa);
+  --line: light-dark(#d6d4ce, #3d3f44);
+  --accent: light-dark(#1d58a8, #8fb8f5);
+  --on-accent: light-dark(#ffffff, #10161f);
 }
 
 body {
   margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+h1,
+h2 {
+  line-height: 1.25;
+}
+
+button {
+  min-height: 3rem; /* 48 px targets */
+  padding: 0.5rem 1.25rem;
+  border: 2px solid var(--accent);
+  border-radius: 0.5rem;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* The same subtle tint as the rail and outline items. :where() keeps it weaker than any fill for a pressed
+   button, an open panel or the current page. */
+:where(button:not(.primary, .link-button, [aria-disabled='true'])):hover {
+  background: var(--tint);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Headings are focused from code after a screen change; a ring there would look like a control. */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.intro {
+  max-width: 60ch;
+  margin: 0 0 1.5rem;
+  color: var(--muted);
+}
+
+/* Read out by screen readers, never shown */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* App shell: the icon rail, then the screen. The window scrolls and the rail stays put. */
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.icon-rail {
+  position: sticky;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 100dvh;
+  padding: 1rem 0.5rem;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+
+.rail-links,
+.rail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rail-item {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.5rem 0.25rem;
+  border: none;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+
+.rail-item:hover {
+  background: var(--tint);
+}
+
+/* After :hover, so the current page and a switched-on toggle keep their fill. */
+.rail-item[aria-current='page'],
+.rail-item[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* Clear space, so Sign out isn't pressed by mistake on the way to Dark mode */
+.rail-sign-out {
+  margin-top: 1rem;
+}
+
+/* Sign in, and the page shown when the server isn't responding */
+
+.sign-in-screen,
+.message-screen {
+  box-sizing: border-box;
+  width: min(32rem, 100% - 3rem);
+  margin: 4rem auto;
+  padding: 2.5rem 2rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.sign-in-screen h1,
+.message-screen h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.75rem;
+}
+
+.message-screen p {
+  margin: 0 0 1.5rem;
+}
+
+.notice {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--tint);
+}
+
+.field {
+  margin: 0 0 1.5rem;
+}
+
+.field label {
+  display: block;
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--muted); /* --line is too faint to show where the field is */
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.form-error {
+  margin: 1rem 0 0;
+  font-weight: 600;
+}
+
+.mode-switch {
+  margin: 2rem 0 0;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+/* A button that reads as part of its sentence */
+.link-button {
+  padding: 0 0.25rem;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* Library */
+
+.library-screen {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 3rem 2rem 6rem;
+}
+
+.library-screen h1 {
+  margin: 0 0 0.25rem;
+  font-size: 2.25rem;
+}
+
+.account-line {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+}
+
+.add-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  min-height: 3rem; /* room for "Open it", so the list doesn't move when it appears */
+  margin: 1rem 0 2rem;
+}
+
+.status {
+  max-width: 60ch;
+  margin: 0;
+}
+
+.doc-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.doc-card {
+  position: relative; /* for Open's ::after */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden; /* clips the first-page picture to the rounded corners */
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+/* Covers the card, so a click anywhere on it opens the PDF. Focus still shows on the button itself. */
+.open-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* Positioned, so it sits above Open's ::after; and quieter than Open */
+.remove-button {
+  position: relative;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* The top of the first page. Pages stay white in dark mode, as in the reader. */
+.doc-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  background: var(--tint);
+  border-bottom: 1px solid var(--line);
+}
+
+.doc-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.doc-thumb-empty .icon {
+  width: 3rem;
+  height: 3rem;
+}
+
+.doc-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+.doc-card h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.375rem;
+  overflow-wrap: anywhere;
+}
+
+.doc-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.doc-card .actions {
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+dialog {
+  max-width: 32rem;
+  padding: 2rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+dialog h2 {
+  margin: 0 0 1rem;
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+dialog p {
+  margin: 0 0 1.5rem;
+}
+
+/* Reader: the title, the pages and the control bar, with the buddy and Messages on the right. It fills the
+   window, and the pages, the text and the messages scroll inside it. The right column never moves below. */
+
+.reader-layout {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(15rem, 24vw, 22rem);
+  gap: 1rem;
+  height: 100dvh;
+  padding: 1rem;
+}
+
+.reader-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 0;
+}
+
+.reader-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1; /* the full name is in the title attribute */
+  overflow: hidden;
+  margin: 0;
+  font-size: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+.page-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+/* Each view fills the page area and scrolls inside it. pdf.js requires its container to be absolutely positioned. */
+.pdf-pages,
+.text-view {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+/* Keeps pdf.js's own stacking order inside the pages, under the outline panel. */
+.pdf-pages {
+  z-index: 0;
+}
+
+/* Inside the edge, which the page area would otherwise clip. */
+.pdf-pages:focus-visible,
+.text-view:focus-visible {
+  outline-offset: -3px;
+}
+
+/* pdf.js shows an animated spinner on pages it hasn't drawn yet; they stay plain instead. Its stylesheet loads
+   after this one, so the selector needs to be more specific than pdf.js's own. */
+.pdf-pages .pdfViewer .page.loadingIcon::after {
+  background: none;
+}
+
+/* Search matches and link hover in the accent, at low alpha, instead of pdf.js's magenta, green and yellow.
+   Pages are white in both themes, so this is the light-mode accent (#1d58a8). The current match also has an
+   outline, so it doesn't stand out by colour alone. In forced-colours mode pdf.js's own highlights stay. */
+@media not (forced-colors: active) {
+  .pdf-pages .textLayer .highlight {
+    --highlight-bg-color: rgb(29 88 168 / 0.2);
+    --highlight-selected-bg-color: rgb(29 88 168 / 0.2);
+  }
+
+  .pdf-pages .textLayer .highlight.selected {
+    outline: 2px solid rgb(29 88 168);
+  }
+}
+
+.pdf-pages .pdfViewer .annotationLayer :is(.linkAnnotation, .buttonWidgetAnnotation.pushButton):not(.hasBorder)
+  > a:hover {
+  opacity: 1;
+  background-color: rgb(29 88 168 / 0.2);
+}
+
+.pdf-pages .pdfViewer .annotationLayer .linkAnnotation.hasBorder:hover {
+  background-color: rgb(29 88 168 / 0.2);
+}
+
+/* The page colour in light mode is warmer and softer than white for long reading */
+.text-view {
+  background: light-dark(var(--page), var(--surface));
+}
+
+.text-column {
+  max-width: 28em; /* about 65 characters a line */
+  margin: 0 auto;
+  padding: 2rem 2rem 50vh; /* room to bring the last paragraphs up to the top */
+  font-size: 1.25rem;
+  line-height: 1.75;
+}
+
+.text-column h2 {
+  margin: 2.5rem 0 1rem;
+  font-size: 1.5rem;
+  scroll-margin-top: 2rem;
+}
+
+.text-column p {
+  margin: 0 0 1.25em;
+  scroll-margin-top: 2rem;
+}
+
+.control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.control-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Quiet tools, so the pages stay what stands out */
+.control-bar button,
+.find-bar button {
+  border: 1px solid var(--line);
+}
+
+.control-bar button:not(.icon-button) {
+  padding-inline: 0.875rem;
+}
+
+/* After the global button rule. Only pressed options and open panels are filled, as in the rail. */
+.control-bar button[aria-pressed='true'],
+.control-bar button[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* In Text view the PDF's own controls keep their space, so nothing in the bar or above it moves. Hidden like
+   this, they are also out of the tab order and hidden from screen readers. */
+.control-bar[data-view='text'] .pdf-only {
+  visibility: hidden;
+}
+
+/* The two options touch, so they read as one choice. */
+.view-switch {
+  display: flex;
+}
+
+.view-switch button {
+  border-radius: 0.5rem 0 0 0.5rem;
+}
+
+.view-switch :is(button + button, .tip-anchor button) {
+  border-left-width: 0;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  padding: 0;
+}
+
+.page-input,
+.find-input {
+  box-sizing: border-box;
+  min-height: 3rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--muted); /* --line is too faint to show where the field is */
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.page-input {
+  width: 4.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-level {
+  min-width: 4.5ch; /* "400%" fits, so the buttons beside it don't shift */
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A status, not a control, so it has no fill or button shape */
+.camera-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0 auto;
+  color: var(--muted);
+}
+
+/* The reason a control is off, shown on hover and on keyboard focus. */
+.tip-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.tip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: 20rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--text);
+  color: var(--page);
+  font-size: 1rem;
+}
+
+.tip-anchor:hover .tip,
+.tip-anchor:focus-within .tip {
+  display: block;
+}
+
+/* After the rule above: Escape hides the reason until the button is hovered or focused again. */
+.tip-anchor.tip-dismissed .tip {
+  display: none;
+}
+
+.find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.find-bar label {
+  font-weight: 600;
+}
+
+.find-input {
+  flex: 1 1 10rem; /* narrows before anything in the bar wraps */
+  min-width: 8rem;
+  max-width: 20rem;
+}
+
+.find-status {
+  min-width: 8ch; /* room for "3 of 12", so the close button doesn't shift */
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.find-close {
+  margin-left: auto;
+}
+
+.outline-panel {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  box-sizing: border-box;
+  width: min(22rem, 85%);
+  overflow: auto;
+  padding: 1rem;
+  background: var(--surface);
+  border-right: 2px solid var(--line); /* a clear edge, so the half-covered page reads as underneath */
+}
+
+.outline-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.outline-header h2 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.outline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outline-list .outline-list {
+  padding-left: 1rem;
+}
+
+.outline-item {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.625rem 0.75rem;
+  border: none;
+  border-radius: 0.5rem;
+  color: var(--text);
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.outline-item:hover,
+a.outline-item:hover {
+  background: var(--tint);
+}
+
+a.outline-item {
+  color: var(--accent);
+}
+
+.buddy-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+}
+
+.buddy-card,
+.messages {
+  padding: 1.25rem 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.buddy-card h2,
+.messages h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.375rem;
+}
+
+.buddy-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.messages p {
+  margin: 0 0 1rem;
+}
+
+/* The reader's loading and error messages, a card at the top of the space beside the rail */
+.reader-message {
+  align-self: start;
+}
+
+.reader-message h1 {
+  overflow-wrap: anywhere;
+}
+
+.reader-message h1 + .actions {
+  margin-top: 1.5rem;
 }

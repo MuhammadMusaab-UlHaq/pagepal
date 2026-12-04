@@ -1,0 +1,161 @@
+// Calls to the PagePal server on this laptop. Every failure is thrown as an ApiError.
+import type { DocSummary, NewDoc, ReadingPosition, StudyDoc } from './types.ts'
+
+export const UNREACHABLE_MESSAGE = "PagePal on this laptop isn't responding. Check that it's still running, then try again."
+
+export class ApiError extends Error {
+  readonly status: number // HTTP status; 0 when the server couldn't be reached
+  readonly code: string   // the server's error code, such as 'wrongCredentials'
+  constructor(status: number, code: string) {
+    super(`${status} ${code}`)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+let signedOutHandler: (() => void) | null = null
+
+/**
+ * `handler` runs when a call finds that the session has ended (a 401). getMe, signIn and signUp don't
+ * call it: their callers expect that answer. Returns a function that removes the handler.
+ */
+export function onSignedOut(handler: () => void): () => void {
+  signedOutHandler = handler
+  return () => {
+    if (signedOutHandler === handler) signedOutHandler = null
+  }
+}
+
+// Aborted when the account signs out, so a PDF still being added isn't saved to whoever signs in next.
+let accountController = new AbortController()
+
+/** Aborted when the student signs out or the session ends. */
+export function accountSignal(): AbortSignal {
+  return accountController.signal
+}
+
+function endAccount() {
+  accountController.abort()
+  accountController = new AbortController()
+}
+
+interface CallOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  body?: unknown
+  keepalive?: boolean
+  reportsSignOut?: boolean
+  signal?: AbortSignal
+}
+
+async function call(
+  path: string,
+  { method = 'GET', body, keepalive = false, reportsSignOut = true, signal }: CallOptions = {},
+): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method,
+      // The server takes only JSON for POST, PUT and DELETE, even with no body, which other sites can't forge.
+      headers: method === 'GET' ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      keepalive,
+      signal,
+    })
+  } catch {
+    throw new ApiError(0, 'unreachable')
+  }
+  if (response.ok) return response
+  const error = new ApiError(response.status, await errorCode(response))
+  if (response.status === 401 && reportsSignOut) {
+    endAccount()
+    signedOutHandler?.()
+  }
+  throw error
+}
+
+async function callJson<T>(path: string, options?: CallOptions): Promise<T> {
+  return (await call(path, options)).json() as Promise<T>
+}
+
+async function errorCode(response: Response): Promise<string> {
+  const body: unknown = await response.json().catch(() => null)
+  return typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+    ? body.error
+    : 'unknown'
+}
+
+interface Account {
+  username: string
+}
+
+/** The signed-in username. A 401 means nobody is signed in in this browser. */
+export async function getMe(): Promise<string> {
+  return (await callJson<Account>('/api/me', { reportsSignOut: false })).username
+}
+
+/** Creates the account and signs in. Returns the username. */
+export async function signUp(username: string, password: string): Promise<string> {
+  const body = { username, password }
+  return (await callJson<Account>('/api/auth/sign-up', { method: 'POST', body, reportsSignOut: false })).username
+}
+
+/** Returns the username as it was created, which may differ in case from what was typed. */
+export async function signIn(username: string, password: string): Promise<string> {
+  const body = { username, password }
+  return (await callJson<Account>('/api/auth/sign-in', { method: 'POST', body, reportsSignOut: false })).username
+}
+
+export async function signOut(): Promise<void> {
+  endAccount()
+  await call('/api/auth/sign-out', { method: 'POST' })
+}
+
+/** Newest first. */
+export async function listDocs(): Promise<DocSummary[]> {
+  return (await callJson<{ docs: DocSummary[] }>('/api/docs')).docs
+}
+
+/** Sends the PDF together with what readPdf found in it. Aborting `signal` stops the request. */
+export async function addDoc(file: File, read: Omit<NewDoc, 'pdf'>, signal: AbortSignal): Promise<DocSummary> {
+  // Read again rather than reusing readPdf's bytes: pdf.js takes over the buffer it is given.
+  const newDoc: NewDoc = { ...read, pdf: await readAsBase64(file) }
+  return (await callJson<{ doc: DocSummary }>('/api/docs', { method: 'POST', body: newDoc, signal })).doc
+}
+
+export async function getDoc(id: string): Promise<{ doc: StudyDoc; position: ReadingPosition | null }> {
+  return callJson(docPath(id))
+}
+
+export async function getDocFile(id: string): Promise<Uint8Array> {
+  return new Uint8Array(await (await call(`${docPath(id)}/file`)).arrayBuffer())
+}
+
+export async function removeDoc(id: string): Promise<void> {
+  await call(docPath(id), { method: 'DELETE' })
+}
+
+/** keepalive lets the save finish when it is sent as the page closes. */
+export async function savePosition(id: string, position: ReadingPosition): Promise<void> {
+  await call(`${docPath(id)}/position`, { method: 'PUT', body: position, keepalive: true })
+}
+
+export function thumbnailUrl(id: string): string {
+  return `${docPath(id)}/thumbnail`
+}
+
+function docPath(id: string): string {
+  return `/api/docs/${encodeURIComponent(id)}`
+}
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = reader.result as string
+      resolve(dataUrl.slice(dataUrl.indexOf(',') + 1)) // drops "data:application/pdf;base64,"
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
