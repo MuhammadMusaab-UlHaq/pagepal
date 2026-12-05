@@ -12,12 +12,14 @@ import type {
   Signal,
   WhyNow,
 } from '../types.ts'
+import type { HeadPose } from './headPose.ts'
 import { RereadTracker, type RereadSpot } from './rereading.ts'
 import {
   AWAY_AFTER_S,
   IDLE_CHECK_S,
   NOT_NOW_QUIET_S,
   OFFER_GAP_S,
+  POSE_HOLD_MS,
   QUIZ_MIN_PARAGRAPHS,
   QUIZ_MIN_SECTION_S,
   RECAP_AFTER_AWAY_S,
@@ -36,6 +38,12 @@ export type LayerOutput =
   | Extract<SessionEvent, { type: 'stateChanged' }>
   | { type: 'interventionOffered'; at: EpochMs; intervention: Intervention; trigger: OfferTrigger }
   | Extract<SessionEvent, { type: 'interventionAnswered' }> // 'expired' from the layer, or the student's answer
+
+/** How far a stretch away from the page has gone: on another tab or app, or turned away from the camera. */
+type StretchLevel = 'none' | 'drifted' | 'away'
+
+/** Why the camera stretch ended without a return: turned off, stopped working, or opened in the camera check. */
+export type CameraStopCause = 'turnedOff' | 'failed' | 'checking'
 
 interface SectionVisit {
   sectionIndex: number
@@ -60,8 +68,15 @@ export class ContextLayer {
   private blurred = false
   private elsewhereSince: EpochMs | null = null
   private hiddenAt: EpochMs | null = null // when the tab was first hidden while elsewhere; null if it wasn't
-  private elsewhereLevel: 'none' | 'drifted' | 'away' = 'none'
+  private elsewhereLevel: StretchLevel = 'none'
   private leftAtIndex: number | null = null
+  // The camera's stretch, from turning away or leaving its view until facing the screen again. It runs beside
+  // the stretch on another tab or app, and the state shows the more serious of the two.
+  private cameraSince: EpochMs | null = null
+  private noFaceSince: EpochMs | null = null // within the camera's stretch, out of its view since then
+  private cameraLostFace = false             // the camera's stretch has had time out of its view
+  private cameraLevel: StretchLevel = 'none'
+  private cameraLeftAtIndex: number | null = null
   private lastInputAt: EpochMs
   private idleReported = false
   private currentIndex: number | null = null
@@ -95,12 +110,18 @@ export class ContextLayer {
     return this.openOffer
   }
 
+  /** Whether the camera's stretch has persisted with no face in view. */
+  get faceMissing(): boolean {
+    return !this.paused && this.cameraLevel !== 'none' && this.noFaceSince !== null
+  }
+
   signal(signal: Signal): LayerOutput[] {
     const out: LayerOutput[] = []
     if (this.paused) return out
     switch (signal.type) {
       case 'pageVisibility':
         this.hidden = !signal.visible
+        if (this.hidden) this.cameraHidden(signal.at, out)
         this.elsewhereChanged(signal.at, out)
         break
       case 'windowFocus':
@@ -115,8 +136,10 @@ export class ContextLayer {
         this.paragraphChanged(signal.currentParagraphId, signal.jump, signal.at, out)
         break
       case 'gaze':
+        break // not used until gaze is calibrated
       case 'headPose':
-        break // the camera comes in phase 3
+        if (!this.hidden) this.poseChanged(signal.pose, signal.at, out) // a hidden tab gets no frames
+        break
     }
     return out
   }
@@ -126,7 +149,11 @@ export class ContextLayer {
     const out: LayerOutput[] = []
     if (this.paused) return out
     this.checkElsewhere(now, out)
-    if (this.elsewhereSince === null && !this.idleReported && now - this.lastInputAt >= IDLE_CHECK_S * 1000) {
+    // A head pose arrives once it has held for POSE_HOLD_MS, stamped from when it began, so the camera's
+    // thresholds wait that long: a pose that began before one would otherwise come in after it had counted.
+    this.checkCamera(now - POSE_HOLD_MS, out)
+    const stretch = this.elsewhereSince !== null || this.cameraSince !== null
+    if (!stretch && !this.idleReported && now - this.lastInputAt >= IDLE_CHECK_S * 1000) {
       this.idleReported = true
       const idle = formatDuration(IDLE_CHECK_S * 1000)
       this.setState('drifted', `No scrolling, typing or mouse movement for ${idle}`, now, out)
@@ -151,7 +178,10 @@ export class ContextLayer {
     return []
   }
 
-  /** Timers restart: being elsewhere, idle, and rereading. The next paragraph reported becomes the furthest. */
+  /**
+   * Timers restart: being elsewhere, looking away, idle, and rereading. The next paragraph reported becomes the
+   * furthest.
+   */
   resume(now: EpochMs): LayerOutput[] {
     const out: LayerOutput[] = []
     if (!this.paused) return out
@@ -162,10 +192,28 @@ export class ContextLayer {
     this.elsewhereSince = null
     this.hiddenAt = null
     this.elsewhereLevel = 'none'
+    this.endCameraStretch()
     this.lastInputAt = now
     this.idleReported = false
     this.rereading.reset()
     this.setState('focused', 'Session resumed', now, out)
+    return out
+  }
+
+  /** The camera stopped: turned off, or it failed. Its stretch ends without a recap. */
+  cameraStopped(now: EpochMs, cause: CameraStopCause): LayerOutput[] {
+    const out: LayerOutput[] = []
+    if (this.paused || this.cameraSince === null) return out
+    this.checkCamera(now, out)
+    const counted = this.cameraLevel !== 'none'
+    this.endCameraStretch()
+    const reason =
+      cause === 'turnedOff'
+        ? 'Camera turned off'
+        : cause === 'checking'
+          ? 'Checking the camera'
+          : 'Camera stopped working'
+    if (counted) this.setState(stateOf(this.elsewhereLevel), reason, now, out)
     return out
   }
 
@@ -210,7 +258,13 @@ export class ContextLayer {
       return
     }
     this.idleReported = false
-    this.setState('focused', `Back after ${formatDuration(goneMs)} on another tab or app`, at, out)
+    const back = `Back after ${formatDuration(goneMs)} on another tab or app`
+    if (this.cameraLevel === 'none') {
+      this.setState('focused', back, at, out)
+    } else {
+      const still = this.noFaceSince === null ? 'turned away from the screen' : "out of the camera's view"
+      this.setState(this.cameraLevel, `${back}, but still ${still}`, at, out)
+    }
     if (!wasHidden || goneMs < RECAP_AFTER_AWAY_S * 1000) return
     const ids = this.recapIds(this.leftAtIndex)
     this.tryOffer('recap', 'cameBack', ids, at, out, {
@@ -230,7 +284,8 @@ export class ContextLayer {
     const awayAt = this.hiddenAt === null ? null : Math.max(this.elsewhereSince + AWAY_AFTER_S * 1000, this.hiddenAt)
     if (this.elsewhereLevel === 'none' && now >= driftedAt) {
       this.elsewhereLevel = 'drifted'
-      this.setState('drifted', `On another tab or app for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`, driftedAt, out)
+      const reason = `On another tab or app for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`
+      if (this.cameraLevel !== 'away') this.setState('drifted', reason, driftedAt, out)
     }
     if (this.elsewhereLevel === 'drifted' && awayAt !== null && now >= awayAt) {
       this.elsewhereLevel = 'away'
@@ -238,9 +293,117 @@ export class ContextLayer {
     }
   }
 
+  private poseChanged(pose: HeadPose, at: EpochMs, out: LayerOutput[]): void {
+    if (pose === 'facing') {
+      this.cameraBack(at, out)
+      return
+    }
+    this.checkCamera(at, out) // thresholds crossed since the last tick count first, as the stretch was then
+    if (this.cameraSince === null) {
+      this.cameraSince = at
+      this.cameraLeftAtIndex = this.currentIndex
+    }
+    if (pose === 'noFace') {
+      this.noFaceSince ??= at
+      this.cameraLostFace = true
+      return
+    }
+    this.noFaceSince = null
+    if (this.cameraLevel === 'away') {
+      this.cameraLevel = 'drifted' // back at the desk, though not facing the screen
+      const reason = "In the camera's view again, but turned away from the screen"
+      if (this.elsewhereLevel !== 'away') this.setState('drifted', reason, at, out)
+    }
+  }
+
+  /** Stamped when each threshold was crossed, as in checkElsewhere. */
+  private checkCamera(now: EpochMs, out: LayerOutput[]): void {
+    if (this.cameraSince === null) return
+    const driftedAt = this.cameraSince + SIGNAL_PERSIST_S * 1000
+    // Only being out of the camera's view counts as away: turned away, the student is still at the desk.
+    const awayAt = this.noFaceSince === null ? null : this.noFaceSince + AWAY_AFTER_S * 1000
+    if (this.cameraLevel === 'none' && now >= driftedAt) {
+      this.cameraLevel = 'drifted'
+      this.rereading.interrupt() // not when the stretch starts, so a glance at notes doesn't count
+      const what = this.cameraLostFace ? "Face not in the camera's view" : 'Turned away from the screen'
+      const reason = `${what} for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`
+      if (this.elsewhereLevel !== 'away') this.setState('drifted', reason, driftedAt, out)
+    }
+    if (this.cameraLevel === 'drifted' && awayAt !== null && now >= awayAt) {
+      this.cameraLevel = 'away'
+      this.setState('away', `Face not in the camera's view for ${formatDuration(AWAY_AFTER_S * 1000)}`, awayAt, out)
+    }
+  }
+
+  /**
+   * Facing the screen again. A glance changes nothing, not even the idle timer; after a longer stretch, a recap
+   * as after another tab.
+   */
+  private cameraBack(at: EpochMs, out: LayerOutput[]): void {
+    if (this.cameraSince === null) return
+    this.checkCamera(at, out)
+    const goneMs = at - this.cameraSince
+    const counted = this.cameraLevel !== 'none'
+    const lostFace = this.cameraLostFace
+    const leftAtIndex = this.cameraLeftAtIndex
+    this.endCameraStretch()
+    if (!counted) return
+    this.lastInputAt = at
+    this.idleReported = false
+    const gone = formatDuration(goneMs)
+    const back = lostFace ? `Back in the camera's view after ${gone}` : `Back after ${gone} turned away from the screen`
+    if (this.elsewhereLevel === 'none') this.setState('focused', back, at, out)
+    else this.setState(this.elsewhereLevel, `${back}, but still on another tab or app`, at, out)
+    if (goneMs < RECAP_AFTER_AWAY_S * 1000) return
+    const ids = this.recapIds(leftAtIndex)
+    const after = formatDuration(RECAP_AFTER_AWAY_S * 1000)
+    this.tryOffer(
+      'recap',
+      'cameBack',
+      ids,
+      at,
+      out,
+      lostFace
+        ? {
+            detected: `The camera couldn't see your face for ${gone}`,
+            threshold: `After ${after} out of view`,
+            action: `A recap of ${lastParagraphs(ids.length)} before that`,
+          }
+        : {
+            detected: `You were turned away from the screen for ${gone}`,
+            threshold: `After ${after} turned away`,
+            action: `A recap of ${lastParagraphs(ids.length)} before you turned away`,
+          },
+    )
+  }
+
+  /**
+   * A hidden tab gets no frames, so the camera's stretch ends here, without a word. If it already counted, it
+   * carries on as time on another tab or app from when it began, so the state holds until the student is back.
+   */
+  private cameraHidden(at: EpochMs, out: LayerOutput[]): void {
+    if (this.cameraSince === null) return
+    this.checkCamera(at, out)
+    if (this.cameraLevel !== 'none') {
+      if (this.elsewhereSince === null || this.cameraSince < this.elsewhereSince) {
+        this.elsewhereSince = this.cameraSince
+        this.leftAtIndex = this.cameraLeftAtIndex
+      }
+      if (this.elsewhereLevel !== 'away') this.elsewhereLevel = this.cameraLevel
+    }
+    this.endCameraStretch()
+  }
+
+  private endCameraStretch(): void {
+    this.cameraSince = null
+    this.noFaceSince = null
+    this.cameraLostFace = false
+    this.cameraLevel = 'none'
+  }
+
   private input(at: EpochMs, out: LayerOutput[]): void {
     this.lastInputAt = at
-    if (this.idleReported && this.elsewhereSince === null) {
+    if (this.idleReported && this.elsewhereSince === null && this.cameraSince === null) {
       this.idleReported = false
       this.setState('focused', 'Scrolled, typed or moved the mouse again after being idle', at, out)
     }
@@ -333,6 +496,10 @@ export class ContextLayer {
     this.state = state
     out.push({ type: 'stateChanged', at, state, reason })
   }
+}
+
+function stateOf(level: StretchLevel): AttentionState {
+  return level === 'none' ? 'focused' : level
 }
 
 /** '45 seconds', '1 minute', '2 minutes 10 seconds'. */

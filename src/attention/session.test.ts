@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { OpenSession, Section, SessionEvent, StudyDoc } from '../types.ts'
+import type { OpenSession, Section, SessionEvent, Signal, StudyDoc } from '../types.ts'
+import type { CameraStatus } from './camera.ts'
 import type * as SessionModule from './session.ts'
 
 const T0 = 1_800_000_000_000
@@ -26,11 +27,39 @@ vi.mock('../api.ts', async (importOriginal) => {
   }
 })
 
+// The camera, as the session sees it: each start. Aborting one reports 'stopping'; a test reports 'off'.
+const cameras = vi.hoisted(() => ({
+  starts: [] as { onSignal: (signal: Signal) => void; onStatus: (status: CameraStatus) => void; signal: AbortSignal }[],
+}))
+
+vi.mock('./camera.ts', () => ({
+  forgetPose: () => {},
+  holdPoses: () => {},
+  startCamera:(onSignal: (signal: Signal) => void, onStatus: (status: CameraStatus) => void, signal: AbortSignal) => {
+    cameras.starts.push({ onSignal, onStatus, signal })
+    onStatus('starting')
+    signal.addEventListener('abort', () => onStatus('stopping'), { once: true })
+  },
+}))
+
 /** Just enough of the page for the session and its sensors. */
 class FakeDocument extends EventTarget {
   visibilityState: DocumentVisibilityState = 'visible'
   hasFocus(): boolean {
     return true
+  }
+}
+
+class FakeStorage {
+  private items = new Map<string, string>()
+  getItem(key: string): string | null {
+    return this.items.get(key) ?? null
+  }
+  setItem(key: string, value: string): void {
+    this.items.set(key, value)
+  }
+  removeItem(key: string): void {
+    this.items.delete(key)
   }
 }
 
@@ -53,6 +82,8 @@ beforeEach(async () => {
   page = new EventTarget()
   vi.stubGlobal('window', page)
   vi.stubGlobal('document', new FakeDocument())
+  vi.stubGlobal('localStorage', new FakeStorage())
+  cameras.starts = []
   server.open = null
   server.sends = []
   server.started = 0
@@ -439,6 +470,197 @@ describe('the laptop sleeping', () => {
     vi.setSystemTime(Date.now() + 61_000)
     await wait(1)
     expect(loggedTypes()).not.toContain('paused')
+  })
+})
+
+describe('the camera', () => {
+  function camerasOn() {
+    return cameras.starts.filter((start) => !start.signal.aborted).length
+  }
+
+  function reasons() {
+    return logged().flatMap((event) => (event.type === 'stateChanged' ? [event.reason] : []))
+  }
+
+  it('starts with a session only when the student chose it', async () => {
+    session.setAccount('amna')
+    await startSession()
+    expect(camerasOn()).toBe(0) // not asked yet
+    expect(session.getSnapshot()).toMatchObject({ camera: 'off', cameraChoice: 'notAsked' })
+    await session.end()
+
+    session.setCameraOn(false)
+    await startSession()
+    expect(camerasOn()).toBe(0)
+    await session.end()
+
+    session.setCameraOn(true)
+    await startSession()
+    expect(camerasOn()).toBe(1)
+    expect(session.getSnapshot()).toMatchObject({ camera: 'starting', cameraChoice: 'on' })
+    cameras.starts[0].onStatus('on')
+    expect(session.getSnapshot().camera).toBe('on')
+  })
+
+  it('remembers the choice for each account on this laptop', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    session.setAccount('bilal')
+    expect(session.getSnapshot().cameraChoice).toBe('notAsked')
+    session.setCameraOn(false)
+
+    vi.resetModules() // as after a reload
+    session = await import('./session.ts')
+    session.setAccount('amna')
+    expect(session.getSnapshot().cameraChoice).toBe('on')
+    session.setAccount('bilal')
+    expect(session.getSnapshot().cameraChoice).toBe('off')
+  })
+
+  it('asks again for a new account with the name of one whose data was deleted', () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    session.forgetCameraChoice('amna') // as the new account is made
+    session.setAccount('amna')
+    expect(session.getSnapshot().cameraChoice).toBe('notAsked')
+  })
+
+  it('stops when the session pauses, starts again on resume, and stops when it ends', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('on')
+    session.pause()
+    expect(camerasOn()).toBe(0)
+    expect(session.getSnapshot().camera).toBe('stopping') // until the light is off
+    cameras.starts[0].onStatus('off')
+    expect(session.getSnapshot().camera).toBe('off')
+
+    session.resume(DOC)
+    expect(cameras.starts).toHaveLength(2)
+    expect(camerasOn()).toBe(1)
+    await session.end()
+    expect(camerasOn()).toBe(0)
+    cameras.starts[1].onStatus('off')
+    expect(session.getSnapshot().camera).toBe('off')
+  })
+
+  it("isn't shown as off by a stop that ends after the camera was turned on again", async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('on')
+    session.setCameraOn(false)
+    session.setCameraOn(true)
+    expect(session.getSnapshot().camera).toBe('starting')
+    cameras.starts[0].onStatus('off')
+    expect(session.getSnapshot().camera).toBe('starting')
+    cameras.starts[1].onStatus('on')
+    expect(session.getSnapshot().camera).toBe('on')
+  })
+
+  it('blocked: the session carries on without it, and turning it on tries again', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('blocked')
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', camera: 'blocked', cameraChoice: 'on' })
+    page.dispatchEvent(new Event('blur'))
+    await wait(15)
+    expect(loggedTypes()).toEqual(['stateChanged drifted'])
+
+    session.setCameraOn(true)
+    expect(cameras.starts).toHaveLength(2)
+    expect(session.getSnapshot().camera).toBe('starting')
+    cameras.starts[1].onStatus('blocked')
+    session.setCameraOn(false) // Continue without the camera
+    expect(session.getSnapshot()).toMatchObject({ camera: 'off', cameraChoice: 'off' })
+  })
+
+  it('feeds head poses to the context layer, and turning it off mid-session stops it and saves the choice', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    const started = cameras.starts[0]
+    started.onStatus('on')
+    await readTo(3)
+    started.onSignal({ type: 'headPose', at: Date.now(), pose: 'turnedAway' })
+    await wait(15)
+
+    session.setCameraOn(false)
+    expect(started.signal.aborted).toBe(true)
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', camera: 'stopping', cameraChoice: 'off' })
+    expect(localStorage.getItem('pagepal-camera:amna')).toBe('off')
+    await session.end()
+    expect(reasons()).toEqual(['Turned away from the screen for 10 seconds', 'Camera turned off'])
+  })
+
+  it('a camera that stops by itself ends the time looking away, without a recap', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    const started = cameras.starts[0]
+    started.onStatus('on')
+    await readTo(3)
+    started.onSignal({ type: 'headPose', at: Date.now(), pose: 'noFace' })
+    await wait(40)
+    started.onStatus('failed')
+    expect(session.getSnapshot()).toMatchObject({ status: 'running', camera: 'failed', offer: null })
+    await session.end()
+    expect(reasons()).toEqual(["Face not in the camera's view for 10 seconds", 'Camera stopped working'])
+  })
+
+  it("counts a sleep as a pause when the camera stops as the laptop wakes, so it isn't time out of view", async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    const started = cameras.starts[0]
+    started.onStatus('on')
+    started.onSignal({ type: 'headPose', at: Date.now(), pose: 'noFace' })
+    await wait(2)
+    vi.setSystemTime(Date.now() + HOUR_MS) // asleep, so no ticks
+    started.onStatus('failed')
+    await session.end()
+    expect(loggedTypes()).toEqual(['paused', 'resumed', 'sessionEnded'])
+  })
+
+  it('skips the camera for this session only, keeping the choice for the next session', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('on')
+
+    session.skipCamera()
+    expect(camerasOn()).toBe(0)
+    cameras.starts[0].onStatus('off')
+    expect(session.getSnapshot()).toMatchObject({ camera: 'off', cameraChoice: 'on', cameraSkipped: true })
+
+    // Pause and resume in the same session keeps the camera off.
+    session.pause()
+    session.resume(DOC)
+    expect(cameras.starts).toHaveLength(1)
+
+    // Starting the next session uses the saved 'on' choice again.
+    await session.end()
+    await startSession()
+    expect(cameras.starts).toHaveLength(2)
+    expect(session.getSnapshot()).toMatchObject({ camera: 'starting', cameraChoice: 'on', cameraSkipped: false })
+  })
+
+  it('reports faceMissing once noFace persists, and checkingCamera clears the stretch', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    const started = cameras.starts[0]
+    started.onStatus('on')
+    started.onSignal({ type: 'headPose', at: Date.now(), pose: 'noFace' })
+    await wait(15)
+    expect(session.getSnapshot().faceMissing).toBe(true)
+
+    session.checkingCamera()
+    expect(session.getSnapshot().faceMissing).toBe(false)
+    await session.end()
+    expect(reasons()).toEqual(["Face not in the camera's view for 10 seconds", 'Checking the camera'])
   })
 })
 

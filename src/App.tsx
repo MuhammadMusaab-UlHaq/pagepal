@@ -26,7 +26,7 @@ function App() {
     let ignore = false // StrictMode runs effects twice in development
     getMe().then(
       (username) => {
-        if (!ignore) setAuth({ status: 'signedIn', username })
+        if (!ignore) signedIn(username)
       },
       (error: unknown) => {
         if (ignore) return
@@ -56,6 +56,12 @@ function App() {
     if (auth.status === 'signedIn' && (shown === null || shown.name === 'signIn')) navigate(LIBRARY_PATH, { replace: true })
   }, [auth.status, path])
 
+  /** The session first, so it has the account's camera choice before the reader shows. */
+  function signedIn(username: string) {
+    session.setAccount(username)
+    setAuth({ status: 'signedIn', username })
+  }
+
   /** If the server doesn't answer, the student is still signed in there, so the unreachable page tries again. */
   async function signOutNow() {
     await savePositionNow() // while the session still works
@@ -78,7 +84,7 @@ function App() {
   if (auth.status === 'checking') return null
   if (auth.status === 'unreachable') return <UnreachableScreen onTryAgain={auth.signingOut ? signOutNow : checkAgain} />
   if (auth.status === 'signedOut') {
-    return <SignInScreen notice={auth.notice} onSignedIn={(username) => setAuth({ status: 'signedIn', username })} />
+    return <SignInScreen notice={auth.notice} onSignedIn={signedIn} />
   }
   const readingDocId = route?.name === 'reader' ? route.docId : null
   return (

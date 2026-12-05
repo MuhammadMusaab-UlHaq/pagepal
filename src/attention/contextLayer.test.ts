@@ -280,6 +280,357 @@ describe('on another tab or app', () => {
   })
 })
 
+describe('the camera', () => {
+  function look(t: ReturnType<typeof setup>, pose: 'facing' | 'turnedAway' | 'noFace') {
+    t.send({ type: 'headPose', pose })
+  }
+
+  it('turned away for 10 s: drifted, stamped at 10 s, once a pose that began before then would have come in', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(10)
+    expect(t.outputs).toEqual([])
+    t.wait(1)
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'Turned away from the screen for 10 seconds' },
+    ])
+  })
+
+  it('a 5 s glance away: nothing', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(5)
+    look(t, 'facing')
+    t.wait(10)
+    expect(t.outputs).toEqual([])
+  })
+
+  it('back after 20 s: focused, but no recap', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(20)
+    look(t, 'facing')
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'Turned away from the screen for 10 seconds' },
+      {
+        type: 'stateChanged',
+        at: T0 + 35_000,
+        state: 'focused',
+        reason: 'Back after 20 seconds turned away from the screen',
+      },
+    ])
+  })
+
+  it('back after 45 s: a recap of the paragraph being read when the student looked away, and the 2 before it', () => {
+    const t = setup()
+    readThrough(t, 4)
+    look(t, 'turnedAway')
+    t.wait(20)
+    t.read('p5') // scrolling without looking
+    t.wait(25)
+    look(t, 'facing')
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.offers()).toEqual([
+      {
+        type: 'interventionOffered',
+        at: T0 + 65_000,
+        trigger: 'cameBack',
+        intervention: {
+          id: 'i1',
+          kind: 'recap',
+          at: T0 + 65_000,
+          paragraphIds: ['p2', 'p3', 'p4'],
+          whyNow: {
+            detected: 'You were turned away from the screen for 45 seconds',
+            threshold: 'After 30 seconds turned away',
+            action: 'A recap of the last 3 paragraphs you read before you turned away',
+          },
+        },
+      },
+    ])
+  })
+
+  it('turned away for 5 min: drifted only, never away, as the student is still at the desk', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(300)
+    expect(t.states()).toEqual(['drifted'])
+    look(t, 'facing')
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.offers()).toHaveLength(1)
+  })
+
+  it('out of view for 2 min: away', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'noFace')
+    t.wait(120)
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: "Face not in the camera's view for 10 seconds" },
+    ])
+    t.wait(1)
+    expect(t.outputs.at(-1)).toEqual({
+      type: 'stateChanged',
+      at: T0 + 135_000,
+      state: 'away',
+      reason: "Face not in the camera's view for 2 minutes",
+    })
+  })
+
+  it('turned away for 1 min, then out of view: away 2 min after the face went', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(60)
+    look(t, 'noFace')
+    t.wait(120)
+    expect(t.states()).toEqual(['drifted'])
+    t.wait(1)
+    expect(t.outputs.at(-1)).toMatchObject({ at: T0 + 195_000, state: 'away' })
+    look(t, 'facing')
+    expect(t.states()).toEqual(['drifted', 'away', 'focused'])
+    expect(t.outputs.at(-2)).toMatchObject({ reason: "Back in the camera's view after 3 minutes 1 second" })
+    expect(t.offers()[0].intervention.whyNow).toEqual({
+      detected: "The camera couldn't see your face for 3 minutes 1 second",
+      threshold: 'After 30 seconds out of view',
+      action: 'A recap of the last 3 paragraphs you read before that',
+    })
+  })
+
+  it('back in view but still turned away after being away: drifted', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'noFace')
+    t.wait(130)
+    look(t, 'turnedAway')
+    expect(t.outputs.at(-1)).toEqual({
+      type: 'stateChanged',
+      at: T0 + 145_000,
+      state: 'drifted',
+      reason: "In the camera's view again, but turned away from the screen",
+    })
+    t.wait(300)
+    expect(t.states()).toEqual(['drifted', 'away', 'drifted'])
+  })
+
+  it('catches thresholds crossed between ticks, stamped when they were crossed', () => {
+    const t = setup()
+    readThrough(t, 3)
+    const leftAt = t.now
+    look(t, 'noFace')
+    t.outputs.push(...t.layer.signal({ type: 'headPose', at: leftAt + 150_000, pose: 'facing' }))
+    expect(t.outputs.filter((output) => output.type === 'stateChanged')).toEqual([
+      { type: 'stateChanged', at: leftAt + 10_000, state: 'drifted', reason: "Face not in the camera's view for 10 seconds" },
+      { type: 'stateChanged', at: leftAt + 120_000, state: 'away', reason: "Face not in the camera's view for 2 minutes" },
+      {
+        type: 'stateChanged',
+        at: leftAt + 150_000,
+        state: 'focused',
+        reason: "Back in the camera's view after 2 minutes 30 seconds",
+      },
+    ])
+    expect(t.offers()).toHaveLength(1)
+  })
+
+  it('another app beside the page and out of view for 2 min: away, then a recap, and drifted while the app has focus', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    look(t, 'noFace')
+    t.wait(130)
+    look(t, 'facing')
+    t.come_back('app')
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'On another tab or app for 10 seconds' },
+      { type: 'stateChanged', at: T0 + 135_000, state: 'away', reason: "Face not in the camera's view for 2 minutes" },
+      {
+        type: 'stateChanged',
+        at: T0 + 145_000,
+        state: 'drifted',
+        reason: "Back in the camera's view after 2 minutes 10 seconds, but still on another tab or app",
+      },
+      expect.objectContaining({ type: 'interventionOffered', trigger: 'cameBack' }),
+      {
+        type: 'stateChanged',
+        at: T0 + 145_000,
+        state: 'focused',
+        reason: 'Back after 2 minutes 10 seconds on another tab or app',
+      },
+    ])
+  })
+
+  it('another app beside the page while facing it for 5 min: drifted only, and no recap, as before', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'facing')
+    t.leave('app')
+    t.wait(300)
+    t.come_back('app')
+    expect(t.outputs).toEqual([
+      { type: 'stateChanged', at: T0 + 25_000, state: 'drifted', reason: 'On another tab or app for 10 seconds' },
+      { type: 'stateChanged', at: T0 + 315_000, state: 'focused', reason: 'Back after 5 minutes on another tab or app' },
+    ])
+  })
+
+  it('ignores head poses while the tab is hidden, and a hidden tab ends a glance quietly', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(5)
+    t.leave()
+    look(t, 'noFace')
+    t.wait(4)
+    t.come_back()
+    t.wait(30)
+    expect(t.outputs).toEqual([])
+  })
+
+  it('looked away for 20 s, then hid the tab: the time away carries on until the student is back', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(20)
+    t.leave()
+    t.wait(5)
+    t.come_back()
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.outputs.at(-1)).toMatchObject({ reason: 'Back after 25 seconds on another tab or app' })
+  })
+
+  it('turning the camera off: focused again without a recap, and nothing for a glance', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(45)
+    expect(t.layer.cameraStopped(t.now, 'turnedOff')).toEqual([
+      { type: 'stateChanged', at: t.now, state: 'focused', reason: 'Camera turned off' },
+    ])
+    look(t, 'facing')
+    expect(t.offers()).toEqual([])
+
+    look(t, 'turnedAway')
+    t.wait(5)
+    expect(t.layer.cameraStopped(t.now, 'turnedOff')).toEqual([])
+  })
+
+  it('tracks faceMissing once noFace persists, and clears it on return or when checking the camera', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'noFace')
+    t.wait(5)
+    expect(t.layer.faceMissing).toBe(false)
+    t.wait(10)
+    expect(t.layer.faceMissing).toBe(true)
+
+    look(t, 'turnedAway')
+    expect(t.layer.faceMissing).toBe(false)
+    look(t, 'noFace')
+    expect(t.layer.faceMissing).toBe(true)
+
+    expect(t.layer.cameraStopped(t.now, 'checking')).toEqual([
+      { type: 'stateChanged', at: t.now, state: 'focused', reason: 'Checking the camera' },
+    ])
+    expect(t.layer.faceMissing).toBe(false)
+  })
+
+  it('the camera stopping while on another app beside the page: drifted, as for the app alone', () => {
+    const t = setup()
+    readThrough(t, 3)
+    t.leave('app')
+    look(t, 'noFace')
+    t.wait(130)
+    expect(t.layer.cameraStopped(t.now, 'failed')).toEqual([
+      { type: 'stateChanged', at: t.now, state: 'drifted', reason: 'Camera stopped working' },
+    ])
+  })
+
+  it("doesn't check in about being idle while the student looks away", () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(100)
+    look(t, 'turnedAway')
+    t.wait(200)
+    expect(t.states()).toEqual(['drifted'])
+    expect(t.offers()).toEqual([])
+    look(t, 'facing')
+    t.wait(179)
+    expect(t.offers().map((offer) => offer.trigger)).toEqual(['cameBack'])
+    t.wait(1)
+    expect(t.offers().map((offer) => offer.trigger)).toEqual(['cameBack', 'idle'])
+  })
+
+  it("a glance away isn't input, so it doesn't put off the idle check-in", () => {
+    const t = setup()
+    readThrough(t, 2)
+    t.wait(100)
+    look(t, 'turnedAway')
+    t.wait(5)
+    look(t, 'facing')
+    t.wait(75)
+    expect(t.outputs[0]).toEqual({
+      type: 'stateChanged',
+      at: T0 + 190_000,
+      state: 'drifted',
+      reason: 'No scrolling, typing or mouse movement for 3 minutes',
+    })
+    expect(t.offers().map((offer) => offer.trigger)).toEqual(['idle'])
+  })
+
+  it('a glance away while a scroll-back settles still counts the scroll-back', () => {
+    const t = setup()
+    readThrough(t, 8)
+    for (let i = 0; i < 2; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+    }
+    t.read('p4')
+    t.wait(2, { input: true })
+    look(t, 'turnedAway')
+    t.wait(4)
+    expect(t.states()).toEqual(['stuck'])
+  })
+
+  it('pause and resume end a stretch without a word', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(20)
+    t.layer.pause(t.now)
+    t.wait(60)
+    t.outputs.push(...t.layer.resume(t.now))
+    look(t, 'facing')
+    t.wait(30)
+    expect(t.states()).toEqual(['drifted', 'focused'])
+    expect(t.outputs.at(-1)).toMatchObject({ reason: 'Session resumed' })
+    expect(t.offers()).toEqual([])
+  })
+
+  it('one offer per 3 min, and Not now quiets recaps, whether the student looked away or left the tab', () => {
+    const t = setup()
+    readThrough(t, 3)
+    look(t, 'turnedAway')
+    t.wait(40)
+    look(t, 'facing')
+    t.wait(60, { input: true })
+    t.leave()
+    t.wait(40)
+    t.come_back()
+    expect(t.offers()).toHaveLength(1)
+
+    t.outputs.push(...t.layer.answer('i1', 'notNow', t.now))
+    t.wait(200, { input: true })
+    look(t, 'turnedAway')
+    t.wait(40)
+    look(t, 'facing')
+    expect(t.offers()).toHaveLength(1)
+  })
+})
+
 describe('idle', () => {
   it('3 min without input: drifted, with a "still with me?" recap', () => {
     const t = setup()

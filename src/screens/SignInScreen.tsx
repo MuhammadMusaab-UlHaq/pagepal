@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, signIn, signUp, UNREACHABLE_MESSAGE } from '../api.ts'
+import * as session from '../attention/session.ts'
 
 interface SignInScreenProps {
   notice: string | null // why the student is here, such as a session that ended
@@ -36,7 +37,9 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
     setError('')
     const name = username.trim()
     try {
-      onSignedIn(await (creating ? signUp(name, password) : signIn(name, password)))
+      const signedIn = await (creating ? signUp(name, password) : signIn(name, password))
+      if (creating) session.forgetCameraChoice(signedIn)
+      onSignedIn(signedIn)
     } catch (failure) {
       setError(errorMessage(failure, name))
       setWaiting(false)

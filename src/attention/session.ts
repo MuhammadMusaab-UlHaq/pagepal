@@ -1,6 +1,7 @@
 // Browser only: the study session. One at a time, tied to the PDF it started on. Lifecycle:
-// none → running ⇄ paused → ended. While it runs, the sensors and a TICK_MS tick feed the context layer; what
-// comes out is logged and sent to the PagePal server on this laptop. The log never holds paragraph text or Signals.
+// none → running ⇄ paused → ended. While it runs, the sensors, the camera (if the student chose it) and a TICK_MS
+// tick feed the context layer; what comes out is logged and sent to the PagePal server on this laptop. The log
+// never holds paragraph text or Signals.
 //
 // For React: useSyncExternalStore(subscribe, getSnapshot). Import as a namespace: `import * as session from …`.
 import {
@@ -11,8 +12,9 @@ import {
   startStudySession,
 } from '../api.ts'
 import { MAX_SESSION_EVENTS_PER_REQUEST } from '../limits.ts'
-import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, StudyDoc } from '../types.ts'
-import { ContextLayer, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
+import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, Signal, StudyDoc } from '../types.ts'
+import { forgetPose, holdPoses, startCamera, type CameraStatus } from './camera.ts'
+import { ContextLayer, type CameraStopCause, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
 import { startSensors } from './sensors.ts'
 import {
   BROWSER_FIND_BLUR_WAIT_MS,
@@ -26,6 +28,12 @@ import {
 export type { OfferTrigger } from './contextLayer.ts'
 
 export type SessionStatus = 'none' | 'running' | 'paused' | 'ended'
+
+/** Whether to use the camera in sessions, remembered on this laptop for each account. */
+export type CameraChoice = 'on' | 'off' | 'notAsked'
+
+/** The camera runs only while a session runs and the choice is on. */
+export type SessionCamera = CameraStatus
 
 export interface SessionOffer {
   intervention: Intervention
@@ -42,6 +50,10 @@ export interface SessionSnapshot {
   // Whole minutes not paused or away of the last session, when it ended because its pause passed
   // SESSION_PAUSE_LIMIT_S; null otherwise, and once another session starts.
   endedAfterPauseLimit: number | null
+  camera: SessionCamera
+  cameraChoice: CameraChoice
+  cameraSkipped: boolean // turned off for this session only, while cameraChoice stays 'on'
+  faceMissing: boolean   // camera is on, and the context layer's stretch has no face in view
 }
 
 interface Current {
@@ -58,6 +70,10 @@ interface Current {
   layer: ContextLayer | null // made on start, or on the first resume after a reload
   offer: SessionOffer | null
   stopRunning: AbortController | null // stops the sensors and the tick
+  stopCamera: AbortController | null  // while the camera is starting or on
+  cameraSkipped: boolean
+  receive: ((signal: Signal) => void) | null // every Signal goes through it to the layer; made each time it runs
+  checkSlept: ((at: EpochMs) => void) | null  // before anything reaches the layer; made each time it runs
   // A session brought back after a reload may still be running in another tab, so what its log is missing is
   // written only once this tab resumes or ends it.
   unloggedPauseAt: EpochMs | null  // the page closed without logging its pause
@@ -80,9 +96,14 @@ let sendChain: Promise<void> = Promise.resolve()
 let endSent: Promise<void> = Promise.resolve() // the flush of the last end()
 let logFailing = false
 let starting = false
+let skipStartingCamera = false
 let loading: Promise<void> | null = null
 let watchedAccount: AbortSignal | null = null
 let listenersInstalled = false
+let account: string | null = null
+let cameraChoice: CameraChoice = 'notAsked'
+let camera: SessionCamera = 'off'
+let cameraRun: AbortController | null = null // the latest camera start: an earlier one may still be stopping
 const listeners = new Set<() => void>()
 let snapshot: SessionSnapshot = makeSnapshot(Date.now())
 
@@ -95,6 +116,61 @@ export function subscribe(listener: () => void): () => void {
 
 export function getSnapshot(): SessionSnapshot {
   return snapshot
+}
+
+/** The account signed in, whose camera choice applies. */
+export function setAccount(username: string): void {
+  account = username
+  const saved = localStorage.getItem(cameraChoiceKey(username))
+  cameraChoice = saved === 'on' || saved === 'off' ? saved : 'notAsked'
+  publish()
+}
+
+/** A new account is asked again, even if one with the same name chose before `data/` was deleted. */
+export function forgetCameraChoice(username: string): void {
+  localStorage.removeItem(cameraChoiceKey(username))
+}
+
+/**
+ * Whether to use the camera, remembered for this account on this laptop. A running session's camera starts or
+ * stops now; a paused one's follows on resume.
+ */
+export function setCameraOn(on: boolean): void {
+  cameraChoice = on ? 'on' : 'off'
+  skipStartingCamera = false
+  if (account !== null) localStorage.setItem(cameraChoiceKey(account), cameraChoice)
+  if (current) current.cameraSkipped = false
+  if (current?.status === 'running') {
+    if (on) {
+      startSessionCamera(current)
+    } else {
+      stopSessionCamera(current)
+      cameraStopped(current, 'turnedOff')
+    }
+  }
+  publish()
+}
+
+/**
+ * Stops the camera for this session only, keeping the account's saved choice for the next session.
+ * Turning the camera back on in the buddy card clears this.
+ */
+export function skipCamera(): void {
+  if (starting) skipStartingCamera = true
+  if (!current) return
+  current.cameraSkipped = true
+  if (current.status === 'running') {
+    stopSessionCamera(current)
+    cameraStopped(current, 'turnedOff')
+  }
+  publish()
+}
+
+/** Ends any look-away stretch, and holds head poses back, while the student adjusts the camera in the camera check. */
+export function checkingCamera(): void {
+  if (current?.status !== 'running') return
+  holdPoses()
+  cameraStopped(current, 'checking')
 }
 
 /**
@@ -148,6 +224,10 @@ export async function start(doc: StudyDoc, readerGone: AbortSignal): Promise<voi
       layer: null,
       offer: null,
       stopRunning: null,
+      stopCamera: null,
+      cameraSkipped: skipStartingCamera,
+      receive: null,
+      checkSlept: null,
       unloggedPauseAt: null,
       unansweredOfferId: null,
       restoredState: 'focused',
@@ -156,6 +236,7 @@ export async function start(doc: StudyDoc, readerGone: AbortSignal): Promise<voi
     if (readerGone.aborted) pause()
   } finally {
     starting = false
+    skipStartingCamera = false
   }
 }
 
@@ -289,7 +370,8 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
     }
     lastTickAt = at
   }
-  startSensors((signal) => {
+  session.checkSlept = checkSlept
+  session.receive = (signal) => {
     checkSlept(signal.at)
     if (signal.type === 'windowFocus') {
       windowBlurred = !signal.focused
@@ -299,7 +381,9 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
       }
     }
     handle(session, layer.signal(signal))
-  }, controller.signal)
+  }
+  startSensors(session.receive, controller.signal)
+  if (cameraChoice === 'on' && !session.cameraSkipped) startSessionCamera(session)
   const tick = setInterval(() => {
     const tickAt = Date.now()
     checkSlept(tickAt)
@@ -320,6 +404,7 @@ function slept(session: Current, layer: ContextLayer, from: EpochMs, to: EpochMs
   log({ type: 'paused', at: from })
   log({ type: 'resumed', at: to })
   handle(session, layer.resume(to))
+  forgetPose() // resuming ended the camera's stretch, so a pose that hasn't changed must be sent again
   // Resuming forgets whether the window has focus. The page is visible, or this wouldn't be called.
   handle(session, layer.signal({ type: 'windowFocus', at: to, focused: !windowBlurred }))
 }
@@ -330,6 +415,48 @@ function stop(session: Current, now: EpochMs): void {
   session.runningSince = null
   session.stopRunning?.abort()
   session.stopRunning = null
+  stopSessionCamera(session)
+}
+
+function startSessionCamera(session: Current): void {
+  if (session.stopCamera || !session.receive) return
+  const controller = new AbortController()
+  session.stopCamera = controller
+  cameraRun = controller
+  startCamera(
+    session.receive,
+    (status) => {
+      if (cameraRun !== controller) return // a newer start has taken over the status
+      camera = status
+      if (status === 'blocked' || status === 'failed') {
+        session.stopCamera = null
+        cameraStopped(session, 'failed')
+      }
+      publish()
+    },
+    controller.signal,
+  )
+}
+
+/** The camera reports 'stopping', then 'off' once its light is off. */
+function stopSessionCamera(session: Current): void {
+  if (session.stopCamera) {
+    session.stopCamera.abort()
+    session.stopCamera = null
+  } else if (camera === 'blocked' || camera === 'failed') {
+    camera = 'off' // already off: only the reason why goes
+  }
+}
+
+function cameraStopped(session: Current, cause: CameraStopCause): void {
+  if (!session.layer) return
+  const now = Date.now()
+  session.checkSlept?.(now) // a camera that stops as the laptop wakes mustn't count the sleep as time away
+  handle(session, session.layer.cameraStopped(now, cause))
+}
+
+function cameraChoiceKey(username: string): string {
+  return `pagepal-camera:${username}`
 }
 
 /** Time in the away state isn't time together. */
@@ -340,7 +467,11 @@ function endAway(session: Current, at: EpochMs): void {
 }
 
 function handle(session: Current, outputs: LayerOutput[]): void {
-  if (outputs.length === 0) return
+  const faceMissingBefore = snapshot.faceMissing
+  if (outputs.length === 0) {
+    if (isFaceMissing(session) !== faceMissingBefore) publish()
+    return
+  }
   for (const output of outputs) {
     if (output.type === 'interventionOffered') {
       offer(session, output.intervention, output.trigger)
@@ -439,6 +570,10 @@ function replay(open: OpenSession): Current {
     layer: null,
     offer: null,
     stopRunning: null,
+    stopCamera: null,
+    cameraSkipped: false,
+    receive: null,
+    checkSlept: null,
     unloggedPauseAt: null,
     unansweredOfferId: openOfferId,
     restoredState: state,
@@ -555,6 +690,7 @@ function watchAccount(): void {
 function forget(): void {
   if (current?.status === 'running') stop(current, Date.now())
   current = null
+  skipStartingCamera = false
   endedAfterPauseLimit = null
   lastParagraphId = null
   queue = []
@@ -568,6 +704,10 @@ function activeMinutes(session: Current, now: EpochMs): number {
   return Math.floor((session.activeMs + running - away) / 60_000)
 }
 
+function isFaceMissing(session: Current | null): boolean {
+  return session?.status === 'running' && camera === 'on' && (session.layer?.faceMissing ?? false)
+}
+
 function makeSnapshot(now: EpochMs): SessionSnapshot {
   // The offer stays open in the context layer, for Undo.
   const softEnded = current?.status === 'paused' && current.softEnded !== null
@@ -579,6 +719,10 @@ function makeSnapshot(now: EpochMs): SessionSnapshot {
     canUndoEnd: softEnded,
     logFailing,
     endedAfterPauseLimit,
+    camera,
+    cameraChoice,
+    cameraSkipped: !softEnded && current !== null && current.status !== 'ended' && current.cameraSkipped,
+    faceMissing: !softEnded && isFaceMissing(current),
   }
 }
 
