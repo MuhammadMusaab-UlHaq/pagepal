@@ -92,6 +92,21 @@ async function addDoc(cookie: string, doc = newDoc()): Promise<DocSummary> {
   return ((await response.json()) as { doc: DocSummary }).doc
 }
 
+/** A GET sent with its own Host header, which fetch can't set. */
+function getWithHost(path: string, host: string) {
+  return new Promise<{ status: number; location: string | undefined; body: string }>((resolve, reject) => {
+    const request = http.get(`${baseUrl}${path}`, { headers: { Host: host } }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk: string) => {
+        body += chunk
+      })
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, location: res.headers.location, body }))
+    })
+    request.on('error', reject)
+  })
+}
+
 async function expectError(response: Response, status: number, error: string, label?: string) {
   expect(response.status, label).toBe(status)
   expect(await response.json(), label).toEqual({ error })
@@ -341,11 +356,35 @@ describe('requests the app would never make', () => {
   })
 
   it('answers a missing pdf.js file with a 404, where other paths get the app page', async () => {
-    expect(await (await fetch(`${baseUrl}/read/some-id`)).text()).toBe(APP_PAGE)
+    const port = new URL(baseUrl).port
+    expect((await getWithHost('/read/some-id', `localhost:${port}`)).body).toBe(APP_PAGE)
     for (const path of ['/pdfjs/standard_fonts/Missing.pfb', '/pdfjs/missing.js']) {
       const response = await fetch(`${baseUrl}${path}`)
       expect(response.status, path).toBe(404)
       expect(await response.text(), path).not.toBe(APP_PAGE)
     }
+  })
+
+  it("serves the camera's face tracker files from this server, and a 404 for a missing one", async () => {
+    const response = await fetch(`${baseUrl}/mediapipe/face_mesh/face_mesh.binarypb`)
+    expect(response.status).toBe(200)
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0)
+    for (const path of ['/mediapipe/face_mesh/missing.js', '/mediapipe/missing.js']) {
+      const missing = await fetch(`${baseUrl}${path}`)
+      expect(missing.status, path).toBe(404)
+      expect(await missing.text(), path).not.toBe(APP_PAGE)
+    }
+  })
+
+  it('sends a page asked for at 127.0.0.1 to the same place at localhost, where the camera works without an alert', async () => {
+    const port = new URL(baseUrl).port
+    const page = await fetch(`${baseUrl}/read/some-id?from=library`, { redirect: 'manual' })
+    expect(page.status).toBe(302)
+    expect(page.headers.get('location')).toBe(`http://localhost:${port}/read/some-id?from=library`)
+    expect((await fetch(`${baseUrl}/api/nope`, { redirect: 'manual' })).status).toBe(404)
+    expect((await fetch(`${baseUrl}/pdfjs/missing.js`, { redirect: 'manual' })).status).toBe(404)
+    expect((await fetch(`${baseUrl}/mediapipe/missing.js`, { redirect: 'manual' })).status).toBe(404)
+    expect(await getWithHost('/read/some-id', `localhost:${port}`)).toMatchObject({ status: 200, body: APP_PAGE })
+    expect(await getWithHost('/read/some-id', 'evil.example')).toMatchObject({ status: 403, location: undefined })
   })
 })

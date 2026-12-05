@@ -23,7 +23,7 @@ npm run dev
 
 Then open http://localhost:5173 and create an account. In a user study, the participant number works well as the username.
 
-Use `localhost` (or `127.0.0.1`) in the address. PagePal only listens on 127.0.0.1, so other addresses can't connect, and any other host name that points there gets a 403 error.
+Use `localhost` in the address. A page opened at `127.0.0.1` is sent on to `localhost`, because WebGazer, the face tracker the camera uses, shows a warning each time the camera starts anywhere else. PagePal only listens on 127.0.0.1, so other addresses can't connect, and any other host name that points there gets a 403 error.
 
 On Node.js 22 you may see a warning that SQLite is experimental. You can ignore it.
 

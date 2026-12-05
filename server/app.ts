@@ -12,7 +12,14 @@ import { sessionsRouter } from './sessions.ts'
 const ALLOWED_HOSTNAMES = new Set(['localhost', '127.0.0.1'])
 const PDFJS_DIR = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
 const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm', 'iccs']
+const FACE_MESH_DIR = join(
+  dirname(createRequire(import.meta.url).resolve('webgazer/package.json')),
+  'dist',
+  'mediapipe',
+  'face_mesh',
+)
 const JSON_ONLY_METHODS = new Set(['POST', 'PUT', 'DELETE'])
+const NOT_PAGES = ['/api/', '/pdfjs/', '/mediapipe/']
 
 /** `frontend` serves the app's pages: Vite in development, the built files otherwise. */
 export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express {
@@ -27,12 +34,27 @@ export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express 
     else res.status(403).json({ error: 'wrongHost' })
   })
 
+  // WebGazer, the camera's face tracker, shows an alert each time it starts on any http address but localhost.
+  app.use((req, res, next) => {
+    const page = !NOT_PAGES.some((prefix) => `${req.path}/`.startsWith(prefix))
+    if (req.method === 'GET' && req.hostname === '127.0.0.1' && page) {
+      res.redirect(`http://localhost:${req.socket.localPort}${req.originalUrl}`)
+    } else {
+      next()
+    }
+  })
+
   // pdf.js loads fonts, character maps and image decoders (needed for scans) on demand. Serving them
   // from here means no request leaves the laptop.
   for (const folder of PDFJS_FOLDERS) app.use(`/pdfjs/${folder}`, express.static(join(PDFJS_DIR, folder)))
   app.use('/pdfjs/images', express.static(join(PDFJS_DIR, 'web', 'images')))
   // Otherwise a missing file would get the app's page from the frontend, with a 200.
   app.use('/pdfjs', (_req, res) => {
+    res.sendStatus(404)
+  })
+  // The camera's face tracker (WebGazer's copy of MediaPipe Face Mesh) loads its model and wasm from here.
+  app.use('/mediapipe/face_mesh', express.static(FACE_MESH_DIR))
+  app.use('/mediapipe', (_req, res) => {
     res.sendStatus(404)
   })
 
