@@ -53,6 +53,22 @@ export interface PdfControls {
   find: (query: string, options: { again: boolean; previous: boolean }) => void
   /** Clears the search highlights. */
   closeFind: () => void
+  /** The page point under a point in the window (client pixels); null if no page shows there. */
+  pdfPointAt: (clientX: number, clientY: number) => PdfPoint | null
+}
+
+/** A point on a page, in PDF points (origin at the bottom-left), and how many CSS pixels one point takes now. */
+export interface PdfPoint {
+  page: number
+  x: number
+  y: number
+  pxPerPt: number
+}
+
+/** The parts of a pdf.js page view used here; the viewer's types leave it as any. */
+interface PageView {
+  div: HTMLDivElement
+  viewport: { scale: number; convertToPdfPoint: (x: number, y: number) => number[] }
 }
 
 interface MatchesCount {
@@ -299,6 +315,21 @@ export async function showPdf(
     closeFind: () => {
       searching = false
       eventBus.dispatch('findbarclose', { source: null })
+    },
+    pdfPointAt: (clientX, clientY) => {
+      // Hit testing leaves out what's scrolled out of the page area or covered by something else.
+      const hit = document.elementFromPoint(clientX, clientY)
+      const pageDiv = hit instanceof Element && container.contains(hit) ? hit.closest('.page') : null
+      const page = Number(pageDiv?.getAttribute('data-page-number'))
+      const pageView: PageView | undefined = page > 0 ? viewer.getPageView(page - 1) : undefined
+      if (!pageView) return null
+      const rect = pageView.div.getBoundingClientRect()
+      // pdf.js draws the page inside the div's border.
+      const [x, y] = pageView.viewport.convertToPdfPoint(
+        clientX - rect.left - pageView.div.clientLeft,
+        clientY - rect.top - pageView.div.clientTop,
+      )
+      return { page, x, y, pxPerPt: pageView.viewport.scale }
     },
   }
 }

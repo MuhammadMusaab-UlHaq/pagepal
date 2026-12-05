@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Box, PdfLocation, Section } from '../types.ts'
-import { JUMP_MARGIN_PT, locationOfBox, ON_SCREEN_MIN_PT, paragraphAtLocation } from './paragraphGeometry.ts'
+import { JUMP_MARGIN_PT, locationOfBox, ON_SCREEN_MIN_PT, paragraphAtLocation, paragraphAtPoint } from './paragraphGeometry.ts'
 
 // A US Letter paper (612 × 792 pt) with two columns on page 1, a page of figures with no text, then one
 // paragraph across the full width of page 3.
@@ -83,5 +83,37 @@ describe('locationOfBox', () => {
       top: 700 + JUMP_MARGIN_PT,
       zoom: 1.25,
     })
+  })
+})
+
+describe('paragraphAtPoint', () => {
+  const near = (page: number, x: number, y: number, margin = 12) => paragraphAtPoint(sections, page, x, y, margin)?.id ?? null
+
+  it('finds the paragraph whose box the point is inside, in either column', () => {
+    expect(near(1, 150, 650)).toBe('p1')
+    expect(near(1, 150, 300)).toBe('p3')
+    expect(near(1, 400, 650)).toBe('p4')
+    expect(near(3, 300, 650)).toBe('p6')
+  })
+
+  it('counts a point just outside a box, within the margin', () => {
+    expect(near(1, 150, 708)).toBe('p1')
+    expect(near(1, 150, 720)).toBeNull()
+  })
+
+  it('picks the nearer paragraph in the gap between two', () => {
+    expect(near(1, 150, 597)).toBe('p1') // 3 pt below p1, 7 pt above p2
+    expect(near(1, 150, 593)).toBe('p2')
+  })
+
+  it('picks the nearer column in the gutter between them', () => {
+    expect(near(1, 303, 650)).toBe('p1')
+    expect(near(1, 309, 650)).toBe('p4')
+  })
+
+  it('is null off the paragraphs: a margin, a page with no text, a page with none of them', () => {
+    expect(near(1, 20, 650)).toBeNull()
+    expect(near(2, 300, 400)).toBeNull()
+    expect(near(9, 300, 400)).toBeNull()
   })
 })

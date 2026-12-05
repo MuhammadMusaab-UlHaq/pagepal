@@ -31,6 +31,32 @@ function showsBelowTop(box: Box, location: PdfLocation): boolean {
   return shown >= Math.min(ON_SCREEN_MIN_PT, box.top - box.bottom)
 }
 
+/**
+ * The paragraph with a box on `page` nearest to the point (`x`, `y`), counting only boxes the point is inside or
+ * within `marginPt` of; null when there is none. Inside two boxes at once (overlapping columns), the first in
+ * reading order.
+ */
+export function paragraphAtPoint(sections: Section[], page: number, x: number, y: number, marginPt: number): Paragraph | null {
+  let nearest: Paragraph | null = null
+  let nearestDistance = Infinity
+  for (const section of sections) {
+    for (const paragraph of section.paragraphs) {
+      for (const box of paragraph.boxes) {
+        if (box.page !== page) continue
+        const distance = Math.hypot(
+          Math.max(box.left - x, 0, x - box.right),
+          Math.max(box.bottom - y, 0, y - box.top),
+        )
+        if (distance <= marginPt && distance < nearestDistance) {
+          nearest = paragraph
+          nearestDistance = distance
+        }
+      }
+    }
+  }
+  return nearest
+}
+
 /** The PDF view's place that puts `box` at the top-left of the page area, with JUMP_MARGIN_PT around it. */
 export function locationOfBox(box: Box, zoom: Zoom): PdfLocation {
   return { pageNumber: box.page, left: box.left - JUMP_MARGIN_PT, top: box.top + JUMP_MARGIN_PT, zoom }
