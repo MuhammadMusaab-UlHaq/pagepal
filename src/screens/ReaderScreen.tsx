@@ -7,6 +7,7 @@ import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
+import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
 import { OutlinePanel, type OutlineItem } from '../reader/OutlinePanel.tsx'
@@ -188,6 +189,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [backStack, setBackStack] = useState<BackPlace[]>([]) // where each jump in this view started, latest last
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
+  const [cameraDialogStep, setCameraDialogStep] = useState<CameraDialogStep | null>(null)
+  const [cameraDialogFromStart, setCameraDialogFromStart] = useState(false)
+  const openedFromCheck = useRef(false)
   // The offer said Yes to, until the next or Close
   const [accepted, setAccepted] = useState<{ kind: InterventionKind; at: EpochMs } | null>(null)
   const [notNow, setNotNow] = useState<InterventionKind | null>(null) // until the next offer or a change of session
@@ -209,6 +213,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const textViewRef = useRef<HTMLDivElement>(null)
   const sessionButtonRef = useRef<HTMLButtonElement>(null)
   const undoButtonRef = useRef<HTMLButtonElement>(null)
+  const cameraToggleRef = useRef<HTMLButtonElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const searchButtonRef = useRef<HTMLButtonElement>(null)
@@ -275,6 +280,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   }, [])
 
   const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (cameraDialogStep !== null) return // modal: its Escape closes it, and nothing else
     const ctrlOrCmd = (event.ctrlKey || event.metaKey) && !event.altKey
     const key = event.key.toLowerCase()
     // Text view has all the text on the page, so Chrome's own search is left to work there.
@@ -450,16 +456,63 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     controls?.goToLocation(locationOfBox(paragraph.boxes[0], pdfZoom.current)) // marks its own jump
   }
 
-  async function startSession() {
+  /** First time asks whether to use the camera; when chosen 'on', opens the camera check alongside starting. */
+  function pressStart() {
+    openedFromCheck.current = false
+    setCameraDialogFromStart(true)
+    if (sessionNow.cameraChoice === 'notAsked') {
+      setCameraDialogStep('ask')
+      return
+    }
+    if (sessionNow.cameraChoice === 'on') {
+      setCameraDialogStep('check')
+      void startSession().then((started) => {
+        if (!started) setCameraDialogStep(null)
+      })
+      return
+    }
+    void startSession()
+  }
+
+  function changeCameraOn(on: boolean) {
+    openedFromCheck.current = false
+    setCameraDialogFromStart(false)
+    session.setCameraOn(on)
+    if (on && sessionStatus === 'running') setCameraDialogStep('check')
+  }
+
+  function openCameraCheck() {
+    openedFromCheck.current = true
+    setCameraDialogFromStart(false)
+    session.checkingCamera()
+    setCameraDialogStep('check')
+  }
+
+  function skipCameraThisSession() {
+    const moveFocusToToggle = openedFromCheck.current
+    openedFromCheck.current = false
+    flushSync(() => session.skipCamera())
+    if (moveFocusToToggle) cameraToggleRef.current?.focus()
+  }
+
+  /** False if the session didn't start. */
+  async function startSession(): Promise<boolean> {
     setStartFailing(false)
     setAccepted(null)
     setNotNow(null)
     try {
       await session.start(doc, readerGone.current.signal)
+      return true
     } catch (error) {
       // After a 401, App shows the sign-in screen instead.
       if (!(error instanceof ApiError && error.status === 401)) setStartFailing(true)
+      return false
     }
+  }
+
+  function chooseCamera(useCamera: boolean): Promise<boolean> {
+    session.setCameraOn(useCamera)
+    return startSession()
   }
 
   /** The Undo button goes away, so focus moves to Pause or Resume. */
@@ -601,7 +654,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
               hasText={hasText}
               mainButtonRef={sessionButtonRef}
               undoButtonRef={undoButtonRef}
-              onStart={() => void startSession()}
+              onStart={pressStart}
               onPause={session.pause}
               onResume={() => session.resume(doc)}
               onEnd={session.endSoftly}
@@ -614,6 +667,13 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         sections={doc.sections}
         status={sessionStatus}
         activeMinutes={sessionNow.activeMinutes}
+        camera={sessionNow.camera}
+        cameraChoice={sessionNow.cameraChoice}
+        cameraSkipped={sessionNow.docId === doc.id && sessionNow.cameraSkipped}
+        faceMissing={sessionNow.docId === doc.id && sessionNow.faceMissing}
+        cameraToggleRef={cameraToggleRef}
+        onCameraOn={changeCameraOn}
+        onCheckCamera={openCameraCheck}
         otherPausedMinutes={otherPausedMinutes}
         endedAfterPauseLimit={sessionNow.endedAfterPauseLimit}
         offer={offer}
@@ -632,6 +692,22 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         undoButtonRef={undoButtonRef}
         onUndoEnd={undoEnd}
       />
+      {cameraDialogStep !== null && (
+        <CameraDialog
+          initialStep={cameraDialogStep}
+          fromStart={cameraDialogFromStart}
+          camera={sessionNow.camera}
+          onChoose={chooseCamera}
+          onSkipSession={skipCameraThisSession}
+          onCameraOff={() => session.setCameraOn(false)}
+          onClose={() => {
+            // Check camera goes once the camera is off, and the dialog would hand focus back to it.
+            if (openedFromCheck.current && sessionNow.camera !== 'on') cameraToggleRef.current?.focus()
+            openedFromCheck.current = false
+            setCameraDialogStep(null)
+          }}
+        />
+      )}
     </div>
   )
 }

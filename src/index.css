@@ -245,6 +245,12 @@ button[aria-disabled='true'] {
   border-top: 1px solid var(--line);
 }
 
+/* A way out that shouldn't compete with the choices beside it */
+button.quiet {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
 /* A button that reads as part of its sentence */
 .link-button {
   padding: 0 0.25rem;
@@ -369,6 +375,8 @@ button[aria-disabled='true'] {
 
 dialog {
   max-width: 32rem;
+  max-height: calc(100dvh - 6rem); /* 1rem above and below, plus the padding: on a short laptop screen it scrolls */
+  overflow: auto;
   padding: 2rem;
   border: 1px solid var(--line);
   border-radius: 0.75rem;
@@ -611,7 +619,7 @@ dialog p {
   font-variant-numeric: tabular-nums;
 }
 
-/* The camera's status and the session buttons, together at the right end of the bar */
+/* The session buttons, at the right end of the bar */
 .bar-end {
   display: flex;
   flex-wrap: wrap;
@@ -619,15 +627,6 @@ dialog p {
   justify-content: flex-end;
   gap: 0.5rem 1rem;
   margin-left: auto;
-}
-
-/* A status, not a control, so it has no fill or button shape */
-.camera-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  color: var(--muted);
 }
 
 /* Room for the widest pair, Resume and End session, so a new label or the second button showing never moves
@@ -796,6 +795,59 @@ a.outline-item {
 .buddy-card p {
   margin: 0;
   color: var(--muted);
+}
+
+/* The camera's status in words, and its on/off button */
+.camera-row {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.buddy-card .camera-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text);
+}
+
+.camera-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+/* The camera check's preview, mirrored as in a video call */
+.camera-preview {
+  display: block;
+  width: 100%;
+  max-width: 14rem;
+  aspect-ratio: 4 / 3;
+  margin: 0 0 1rem;
+  border-radius: 0.5rem;
+  background: var(--tint);
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+/* Room for its longest line, so the dialog doesn't jump as the line changes */
+dialog .camera-live {
+  min-height: 3lh;
+  margin-bottom: 1rem;
+}
+
+.camera-rules p,
+.camera-rules ul {
+  margin: 0 0 0.75rem;
+}
+
+.camera-rules ul {
+  padding-left: 1.25rem;
+}
+
+.camera-rules + .actions {
+  margin-top: 1.5rem;
 }
 
 .messages {

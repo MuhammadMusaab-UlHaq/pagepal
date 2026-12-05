@@ -2,7 +2,6 @@ import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } 
 import { flushSync } from 'react-dom'
 import {
   BackIcon,
-  CameraOffIcon,
   FitWidthIcon,
   NextIcon,
   PreviousIcon,
@@ -30,7 +29,7 @@ interface ControlBarProps {
   onToggleFind: () => void
   outlineButtonRef: RefObject<HTMLButtonElement | null>
   searchButtonRef: RefObject<HTMLButtonElement | null>
-  sessionControls: ReactNode // at the right end, next to the camera's status
+  sessionControls: ReactNode // at the right end
 }
 
 /**
@@ -251,14 +250,7 @@ export function ControlBar({
         </button>
       </div>
 
-      {/* One item, so the session buttons wrap together with the camera's status */}
-      <div className="bar-end">
-        <p className="camera-chip">
-          <CameraOffIcon />
-          Camera off
-        </p>
-        {sessionControls}
-      </div>
+      <div className="bar-end">{sessionControls}</div>
     </div>
   )
 }

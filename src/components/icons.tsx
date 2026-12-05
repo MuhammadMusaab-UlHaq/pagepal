@@ -161,6 +161,16 @@ export function CloseIcon() {
   )
 }
 
+/** A video camera */
+export function CameraIcon() {
+  return (
+    <Icon>
+      <rect x="2" y="7" width="13" height="10" rx="2" />
+      <path d="m15 12 6-4v8z" />
+    </Icon>
+  )
+}
+
 /** A video camera, struck through */
 export function CameraOffIcon() {
   return (

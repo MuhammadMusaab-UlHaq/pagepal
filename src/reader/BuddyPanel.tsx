@@ -1,22 +1,35 @@
 import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
-import type { SessionOffer, SessionStatus } from '../attention/session.ts'
+import type { CameraChoice, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
+import { CameraRow } from './CameraRow.tsx'
 import { AcceptedOfferCard, OfferCard } from './OfferCard.tsx'
 import { notNowText, offerAsk } from './offerText.ts'
 
 // A screen reader notices new words in a live region only after it has seen the region empty.
-const ANNOUNCE_DELAY_MS = 100
+export const ANNOUNCE_DELAY_MS = 100
 
 const PAUSE_LIMIT = SESSION_PAUSE_LIMIT_S === 3600 ? 'an hour' : formatDuration(SESSION_PAUSE_LIMIT_S * 1000)
+
+const CAMERA_BLOCKED =
+  'Chrome blocked the camera, so your buddy is working without it. To allow it, use the camera icon or the site settings icon in the address bar, then press Turn camera on under Studying with you.'
+const CAMERA_FAILED =
+  "The camera didn't start or stopped working, so your buddy is working without it. Close any other app using it, then press Turn camera on under Studying with you."
 
 interface BuddyPanelProps {
   hasText: boolean
   sections: Section[]
   status: SessionStatus // of this PDF's session; 'none' when the open session is on another PDF
   activeMinutes: number
+  camera: SessionCamera
+  cameraChoice: CameraChoice
+  cameraSkipped: boolean
+  faceMissing: boolean
+  cameraToggleRef: RefObject<HTMLButtonElement | null>
+  onCameraOn: (on: boolean) => void
+  onCheckCamera: () => void
   otherPausedMinutes: number | null // a session paused on another PDF, if there is one
   endedAfterPauseLimit: number | null // minutes of the last session, if it ended after its pause passed the limit
   offer: SessionOffer | null
@@ -39,6 +52,13 @@ export function BuddyPanel({
   sections,
   status,
   activeMinutes,
+  camera,
+  cameraChoice,
+  cameraSkipped,
+  faceMissing,
+  cameraToggleRef,
+  onCameraOn,
+  onCheckCamera,
   otherPausedMinutes,
   endedAfterPauseLimit,
   offer,
@@ -152,7 +172,7 @@ export function BuddyPanel({
         if (otherPausedMinutes !== null) {
           return `You have a paused session on another PDF (${together(otherPausedMinutes)}). Starting a session here ends that one.`
         }
-        return 'Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It only notices tab and app switches, idle time and scrolling back. The camera stays off, and the session log stays on this laptop.'
+        return 'Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop.'
       case 'running':
         return 'Nothing yet. When your buddy has a suggestion, it will show here with the reason why.'
       case 'paused':
@@ -167,6 +187,17 @@ export function BuddyPanel({
       <section className="buddy-card" aria-labelledby="buddy-heading">
         <h2 id="buddy-heading">Studying with you</h2>
         <p>{buddyLine(hasText, status, activeMinutes)}</p>
+        <CameraRow
+          hasText={hasText}
+          status={status}
+          camera={camera}
+          choice={cameraChoice}
+          cameraSkipped={cameraSkipped}
+          faceMissing={faceMissing}
+          toggleButtonRef={cameraToggleRef}
+          onCameraOn={onCameraOn}
+          onCheckCamera={onCheckCamera}
+        />
       </section>
       <section ref={messagesRef} className="messages" aria-labelledby="messages-heading">
         <h2 ref={messagesHeadingRef} id="messages-heading" tabIndex={-1}>
@@ -193,6 +224,8 @@ export function BuddyPanel({
               then try again.
             </p>
           )}
+          {status === 'running' && camera === 'blocked' && <p className="notice">{CAMERA_BLOCKED}</p>}
+          {status === 'running' && camera === 'failed' && <p className="notice">{CAMERA_FAILED}</p>}
         </div>
       </section>
       {/* Heard, not seen. Filled from code: see announce() */}
