@@ -1032,6 +1032,203 @@ describe('pause', () => {
   })
 })
 
+describe('rereading by eye (gaze calibrated)', () => {
+  function eyes(t: ReturnType<typeof setup>, paragraphId: string | null) {
+    t.send({ type: 'gaze', onScreen: true, paragraphId })
+  }
+
+  /** Reads p1 to p<last>, scrolling each one to the reading line with the eyes on it, 5 s each. */
+  function readWithEyes(t: ReturnType<typeof setup>, last: number) {
+    for (let n = 1; n <= last; n++) {
+      t.read(`p${n}`)
+      eyes(t, `p${n}`)
+      t.wait(5, { input: true })
+    }
+  }
+
+  function withGaze() {
+    const t = setup()
+    t.layer.setGazeInUse(true)
+    return t
+  }
+
+  it('the eyes going back to one spot 3 times: stuck, with the eyes in the why-now', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      eyes(t, 'p4')
+      t.wait(4, { input: true })
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.states()).toEqual(['stuck'])
+    expect(t.outputs[0]).toMatchObject({ reason: 'Eyes went back to the same spot 3 times in 16 seconds' })
+    expect(t.offers()[0].intervention).toMatchObject({
+      kind: 'explain',
+      paragraphIds: ['p4'],
+      whyNow: {
+        detected: 'Your eyes went back to the same part 3 times in 16 seconds',
+        threshold: 'After 3 look-backs to one part within 2 minutes',
+        action: 'A simpler explanation of that paragraph',
+      },
+    })
+  })
+
+  it('a look-back still counts when the eyes keep their paragraph but flip on and off the screen', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      eyes(t, 'p4')
+      for (let s = 0; s < 4; s++) {
+        t.send({ type: 'gaze', onScreen: s % 2 === 1, paragraphId: 'p4' })
+        t.wait(1, { input: true })
+      }
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.states()).toEqual(['stuck'])
+  })
+
+  it('eyes held still while the text scrolls forward under them: reading on, nothing', () => {
+    const t = withGaze()
+    for (let n = 1; n <= 15; n++) {
+      t.read(`p${n}`)
+      eyes(t, `p${n}`)
+      t.wait(3, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('scrolling back with the eyes following counts once, from the eyes', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      t.read('p4')
+      eyes(t, 'p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.states()).toEqual(['stuck'])
+    expect(t.offers()).toHaveLength(1)
+    expect(t.offers()[0].intervention.whyNow.detected).toMatch(/^Your eyes went back/)
+  })
+
+  it('scroll-backs the eyes never follow: not counted while gaze is in use', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('glancing ahead and back to the paragraph being read: nothing', () => {
+    const t = withGaze()
+    readWithEyes(t, 5)
+    for (let i = 0; i < 5; i++) {
+      eyes(t, 'p7')
+      t.wait(2, { input: true })
+      eyes(t, 'p5')
+      t.wait(5, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('the eyes reading on past the furthest point end stuck', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      eyes(t, 'p4')
+      t.wait(4, { input: true })
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    eyes(t, 'p9')
+    t.wait(2, { input: true })
+    expect(t.states()).toEqual(['stuck'])
+    t.wait(1, { input: true })
+    expect(t.states()).toEqual(['stuck', 'focused'])
+    expect(t.outputs.at(-1)).toMatchObject({ reason: 'Read on past the furthest point' })
+  })
+
+  it('going back with the outline or search: the eyes start again from where it lands', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      t.read('p2', true)
+      eyes(t, 'p2')
+      t.wait(10, { input: true })
+      t.read('p8', true)
+      eyes(t, 'p8')
+      t.wait(5, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+
+  it('ignores the eyes while the head is turned away', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    t.send({ type: 'headPose', pose: 'turnedAway' })
+    for (let i = 0; i < 3; i++) {
+      eyes(t, 'p4')
+      t.wait(4, { input: true })
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.states()).not.toContain('stuck')
+  })
+
+  it('forgets look-backs from before a pause', () => {
+    const t = withGaze()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 2; i++) {
+      eyes(t, 'p4')
+      t.wait(4, { input: true })
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    t.layer.pause(t.now)
+    t.layer.resume(t.now)
+    t.clear()
+    t.read('p8', true)
+    eyes(t, 'p8')
+    t.wait(4, { input: true })
+    eyes(t, 'p4')
+    t.wait(4, { input: true })
+    expect(t.outputs).toEqual([])
+  })
+
+  it('once gaze stops being used, scroll-backs count again', () => {
+    const t = withGaze()
+    t.layer.setGazeInUse(false)
+    readThrough(t, 8)
+    for (let i = 0; i < 3; i++) {
+      t.read('p4')
+      t.wait(6, { input: true })
+      t.read('p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.offers()[0].intervention.whyNow.detected).toMatch(/^You scrolled back/)
+  })
+
+  it('without calibrated gaze, the eyes are ignored', () => {
+    const t = setup()
+    readWithEyes(t, 8)
+    for (let i = 0; i < 3; i++) {
+      eyes(t, 'p4')
+      t.wait(4, { input: true })
+      eyes(t, 'p8')
+      t.wait(4, { input: true })
+    }
+    expect(t.outputs).toEqual([])
+  })
+})
+
 describe('formatDuration', () => {
   it('writes seconds, minutes, or both, in full', () => {
     expect(formatDuration(45_900)).toBe('45 seconds')

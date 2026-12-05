@@ -16,6 +16,7 @@ import type { HeadPose } from './headPose.ts'
 import { RereadTracker, type RereadSpot } from './rereading.ts'
 import {
   AWAY_AFTER_S,
+  GAZE_REREAD_SETTLE_S,
   IDLE_CHECK_S,
   NOT_NOW_QUIET_S,
   OFFER_GAP_S,
@@ -58,7 +59,11 @@ export class ContextLayer {
   private readonly sectionOfParagraph: number[]  // by paragraph index
   private readonly indexById = new Map<string, number>()
   private readonly makeId: () => string
-  private readonly rereading = new RereadTracker()
+  private readonly rereading = new RereadTracker() // by scrolling back
+  private readonly gazeRereading = new RereadTracker({ settleS: GAZE_REREAD_SETTLE_S, reachAfterSettle: true })
+  // Gaze is calibrated and accurate enough. Rereads then come from the eyes only: they follow a scroll-back too,
+  // so counting both would count it twice. Scrolling still gives the current paragraph for recaps and quizzes.
+  private gazeInUse = false
 
   private state: AttentionState = 'focused'
   private paused = false
@@ -110,6 +115,13 @@ export class ContextLayer {
     return this.openOffer
   }
 
+  /** Gaze has been calibrated well enough to use, or has stopped being used. */
+  setGazeInUse(inUse: boolean): void {
+    if (inUse === this.gazeInUse) return
+    this.gazeInUse = inUse
+    this.gazeRereading.reset()
+  }
+
   /** Whether the camera's stretch has persisted with no face in view. */
   get faceMissing(): boolean {
     return !this.paused && this.cameraLevel !== 'none' && this.noFaceSince !== null
@@ -136,7 +148,11 @@ export class ContextLayer {
         this.paragraphChanged(signal.currentParagraphId, signal.jump, signal.at, out)
         break
       case 'gaze':
-        break // not used until gaze is calibrated
+        // Not while the student is elsewhere or turned away: the eyes aren't on the page then.
+        if (this.gazeInUse && !this.hidden && !this.blurred && this.cameraSince === null) {
+          this.gazeChanged(signal.paragraphId, signal.at, out)
+        }
+        break
       case 'headPose':
         if (!this.hidden) this.poseChanged(signal.pose, signal.at, out) // a hidden tab gets no frames
         break
@@ -165,7 +181,9 @@ export class ContextLayer {
       })
     }
     const spot = this.rereading.tick(now)
-    if (spot) this.stuck(spot, now, out)
+    if (spot && !this.gazeInUse) this.stuck(spot, 'scroll', now, out)
+    const furthestBefore = this.gazeRereading.furthest
+    this.afterGaze(this.gazeRereading.tick(now), furthestBefore, now, out)
     return out
   }
 
@@ -196,6 +214,7 @@ export class ContextLayer {
     this.lastInputAt = now
     this.idleReported = false
     this.rereading.reset()
+    this.gazeRereading.reset()
     this.setState('focused', 'Session resumed', now, out)
     return out
   }
@@ -241,6 +260,7 @@ export class ContextLayer {
       this.elsewhereSince = at
       this.leftAtIndex = this.currentIndex
       this.rereading.interrupt()
+      this.gazeRereading.interrupt()
       return
     }
     if (elsewhere || this.elsewhereSince === null) return
@@ -325,6 +345,7 @@ export class ContextLayer {
     if (this.cameraLevel === 'none' && now >= driftedAt) {
       this.cameraLevel = 'drifted'
       this.rereading.interrupt() // not when the stretch starts, so a glance at notes doesn't count
+      this.gazeRereading.interrupt()
       const what = this.cameraLostFace ? "Face not in the camera's view" : 'Turned away from the screen'
       const reason = `${what} for ${formatDuration(SIGNAL_PERSIST_S * 1000)}`
       if (this.elsewhereLevel !== 'away') this.setState('drifted', reason, driftedAt, out)
@@ -411,12 +432,13 @@ export class ContextLayer {
 
   private paragraphChanged(id: string | null, jump: boolean, at: EpochMs, out: LayerOutput[]): void {
     const index = id === null ? null : (this.indexById.get(id) ?? null)
+    if (jump) this.gazeRereading.reset() // the eyes' furthest point starts again wherever the jump lands
     if (index === this.currentIndex && !jump) return
     this.currentIndex = index
 
     const furthestBefore = this.rereading.furthest
     const spot = this.rereading.paragraphChanged(index, jump, at)
-    if (spot) this.stuck(spot, at, out)
+    if (spot && !this.gazeInUse) this.stuck(spot, 'scroll', at, out)
     else if (this.state === 'stuck' && index !== null) {
       if (jump) this.setState('focused', 'Moved to another part of the PDF', at, out)
       else if (furthestBefore !== null && index > furthestBefore) this.setState('focused', 'Read on past the furthest point', at, out)
@@ -432,13 +454,42 @@ export class ContextLayer {
     this.visit.seen.add(index)
   }
 
-  private stuck(spot: RereadSpot, at: EpochMs, out: LayerOutput[]): void {
+  /** The paragraph the eyes are on changed; null when they're on none, or it's unclear which. */
+  private gazeChanged(id: string | null, at: EpochMs, out: LayerOutput[]): void {
+    const index = id === null ? null : (this.indexById.get(id) ?? null)
+    const furthestBefore = this.gazeRereading.furthest
+    this.afterGaze(this.gazeRereading.paragraphChanged(index, false, at), furthestBefore, at, out)
+  }
+
+  private afterGaze(spot: RereadSpot | null, furthestBefore: number | null, at: EpochMs, out: LayerOutput[]): void {
+    if (spot) {
+      this.stuck(spot, 'gaze', at, out)
+      return
+    }
+    const furthest = this.gazeRereading.furthest
+    if (this.state === 'stuck' && furthestBefore !== null && furthest !== null && furthest > furthestBefore) {
+      this.setState('focused', 'Read on past the furthest point', at, out)
+    }
+  }
+
+  private stuck(spot: RereadSpot, by: 'scroll' | 'gaze', at: EpochMs, out: LayerOutput[]): void {
     const over = formatDuration(at - spot.firstAt)
-    this.setState('stuck', `Scrolled back to the same spot ${spot.count} times in ${over}`, at, out)
+    const within = formatDuration(REREAD_WINDOW_S * 1000)
+    const reason =
+      by === 'scroll'
+        ? `Scrolled back to the same spot ${spot.count} times in ${over}`
+        : `Eyes went back to the same spot ${spot.count} times in ${over}`
+    this.setState('stuck', reason, at, out)
     const ids = spot.indexes.map((index) => this.paragraphIds[index])
     this.tryOffer('explain', 'rereading', ids, at, out, {
-      detected: `You scrolled back to the same part ${spot.count} times in ${over}`,
-      threshold: `After ${REREAD_COUNT} scroll-backs to one part within ${formatDuration(REREAD_WINDOW_S * 1000)}`,
+      detected:
+        by === 'scroll'
+          ? `You scrolled back to the same part ${spot.count} times in ${over}`
+          : `Your eyes went back to the same part ${spot.count} times in ${over}`,
+      threshold:
+        by === 'scroll'
+          ? `After ${REREAD_COUNT} scroll-backs to one part within ${within}`
+          : `After ${REREAD_COUNT} look-backs to one part within ${within}`,
       action: `A simpler explanation of ${ids.length === 1 ? 'that paragraph' : `those ${ids.length} paragraphs`}`,
     })
   }

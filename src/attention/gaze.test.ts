@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest'
+import type { Signal } from '../types.ts'
+import { CALIBRATION_SPOTS, CHECK_SPOTS, GazeTracker, gazeErrorPx } from './gaze.ts'
+
+const T0 = 1_000_000
+const FRAME_MS = 100 // 10 frames a second
+
+/** Feeds a tracker one frame per `frameMs`: each item is a paragraph id, null (on no paragraph) or 'none' (no gaze). */
+function run(frames: (string | null | 'none')[], tracker = new GazeTracker(), start = T0, frameMs = FRAME_MS) {
+  const signals: Signal[] = []
+  frames.forEach((frame, i) => {
+    const gaze = frame === 'none' ? null : { paragraphId: frame, onScreen: true }
+    const signal = tracker.frame(start + i * frameMs, gaze)
+    if (signal) signals.push(signal)
+  })
+  return signals
+}
+
+function paragraphs(signals: Signal[]) {
+  return signals.map((signal) => (signal.type === 'gaze' ? signal.paragraphId : 'not gaze'))
+}
+
+describe('GazeTracker', () => {
+  it('waits for a few frames, then sends the paragraph they agree on', () => {
+    expect(run(['p1', 'p1'])).toEqual([])
+    expect(run(['p1', 'p1', 'p1'])).toEqual([{ type: 'gaze', at: T0 + 200, paragraphId: 'p1', onScreen: true }])
+  })
+
+  it('sends again only when the agreed paragraph changes, straight from one to the next', () => {
+    const signals = run([...Array(10).fill('p1'), ...Array(10).fill('p2')])
+    expect(paragraphs(signals)).toEqual(['p1', 'p2'])
+  })
+
+  it('ignores a stray frame on another paragraph', () => {
+    const frames = ['p3', 'p3', 'p3', 'p4', 'p3', 'p3', 'p3', 'p3', 'p5', 'p3', 'p3', 'p3']
+    expect(paragraphs(run(frames))).toEqual(['p3'])
+  })
+
+  it('stays on its paragraph, never the other one or unsure, when the frames split between two, as on a boundary', () => {
+    const frames = [...Array(10).fill('p3'), ...Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 'p4' : 'p3'))]
+    expect(paragraphs(run(frames))).toEqual(['p3'])
+  })
+
+  it('becomes unsure (null) once the frames scatter and its paragraph falls below 40% of them', () => {
+    const scattered = Array.from({ length: 10 }, (_, i) => ['p2', 'p3', 'p4'][i % 3])
+    const signals = run([...Array(10).fill('p1'), ...scattered])
+    expect(paragraphs(signals)).toEqual(['p1', null])
+    expect(signals[1].at).toBe(T0 + 1600) // the 7th scattered frame leaves p1 with 3 of the last 10
+  })
+
+  it("doesn't count frames on no paragraph (a margin, the gap between two) against the one being read", () => {
+    // 2 in 5 on p2, the rest on none, as in the webcam test while reading one paragraph
+    const frames = Array.from({ length: 30 }, (_, i) => (i % 5 === 0 || i % 5 === 2 ? 'p2' : null))
+    expect(paragraphs(run(frames))).toEqual([null, 'p2']) // unsure only until 3 frames have landed on p2
+  })
+
+  it('needs a quarter of the frames on a paragraph, so a few strays while the eyes are elsewhere count for nothing', () => {
+    // 50 frames a second, as in the webcam test: 1 in 5 on p2 is 10 frames a second, yet only a fifth of them.
+    const everyFifth = Array.from({ length: 150 }, (_, i) => (i % 5 === 4 ? 'p2' : null))
+    expect(paragraphs(run(everyFifth, new GazeTracker(), T0, 20))).toEqual([null])
+    const everyThird = Array.from({ length: 150 }, (_, i) => (i % 3 === 0 ? 'p2' : null))
+    expect(paragraphs(run(everyThird, new GazeTracker(), T0, 20))).toEqual([null, 'p2'])
+  })
+
+  it('counts frames with no gaze as off the screen, and becomes unsure once too few are on a paragraph', () => {
+    const signals = run([...Array(10).fill('p1'), ...Array(10).fill('none')])
+    expect(signals.slice(1)).toEqual([
+      { type: 'gaze', at: T0 + 1500, paragraphId: 'p1', onScreen: false }, // 4 of the last 10 still on p1
+      { type: 'gaze', at: T0 + 1700, paragraphId: null, onScreen: false }, // 2 of the last 10
+    ])
+  })
+
+  it('reports gaze off the screen', () => {
+    const tracker = new GazeTracker()
+    for (let i = 0; i < 10; i++) tracker.frame(T0 + i * FRAME_MS, { paragraphId: null, onScreen: false })
+    expect(tracker.frame(T0 + 1000, { paragraphId: null, onScreen: false })).toBeNull()
+    const signals = run(Array(3).fill('none'), new GazeTracker())
+    expect(signals).toEqual([{ type: 'gaze', at: T0 + 200, paragraphId: null, onScreen: false }])
+  })
+
+  it('sends the same paragraph again after a reset', () => {
+    const tracker = new GazeTracker()
+    expect(paragraphs(run(Array(5).fill('p2'), tracker))).toEqual(['p2'])
+    tracker.reset()
+    expect(paragraphs(run(Array(5).fill('p2'), tracker, T0 + 10_000))).toEqual(['p2'])
+  })
+
+  it('looks only at the last second of frames', () => {
+    const tracker = new GazeTracker()
+    run(Array(10).fill('p1'), tracker)
+    // After a long gap with no frames (a slow laptop), three new frames decide on their own.
+    expect(paragraphs(run(Array(3).fill('p7'), tracker, T0 + 5000))).toEqual(['p7'])
+  })
+})
+
+describe('gazeErrorPx', () => {
+  it('is the median distance across all the dots', () => {
+    const error = gazeErrorPx([
+      { target: { x: 100, y: 100 }, predictions: [{ x: 130, y: 140 }, { x: 100, y: 110 }, { x: 100, y: 140 }] }, // 50, 10, 40
+      { target: { x: 500, y: 300 }, predictions: [{ x: 500, y: 330 }, { x: 800, y: 700 }, { x: 520, y: 300 }] }, // 30, 500, 20
+      { target: { x: 300, y: 600 }, predictions: [{ x: 320, y: 600 }, { x: 300, y: 625 }, { x: 335, y: 600 }] }, // 20, 25, 35
+    ])
+    expect(error).toBe(30)
+  })
+
+  it('averages the middle two of an even count', () => {
+    const error = gazeErrorPx([{ target: { x: 0, y: 0 }, predictions: [{ x: 10, y: 0 }, { x: 20, y: 0 }, { x: 30, y: 0 }, { x: 40, y: 0 }] }])
+    expect(error).toBe(25)
+  })
+
+  it('is null when any dot has too few predictions to tell', () => {
+    expect(gazeErrorPx([{ target: { x: 0, y: 0 }, predictions: [{ x: 1, y: 1 }] }])).toBeNull()
+    expect(gazeErrorPx([])).toBeNull()
+    const near = { target: { x: 0, y: 0 }, predictions: Array(20).fill({ x: 5, y: 0 }) }
+    expect(gazeErrorPx([near, near, { target: { x: 900, y: 500 }, predictions: [{ x: 900, y: 500 }, { x: 900, y: 500 }] }])).toBeNull()
+  })
+
+  it('fails a model that always guesses the middle of the window', () => {
+    const width = 1366
+    const height = 660
+    const middle = { x: width / 2, y: height / 2 }
+    const checks = CHECK_SPOTS.map((spot) => ({
+      target: { x: spot.x * width, y: spot.y * height },
+      predictions: Array(10).fill(middle),
+    }))
+    expect(gazeErrorPx(checks)).toBeGreaterThan(150)
+  })
+})
+
+describe('dot spots', () => {
+  it('puts 9 calibration dots on a 3 × 3 grid, and no check dot on one of them', () => {
+    expect(CALIBRATION_SPOTS).toHaveLength(9)
+    expect(new Set(CALIBRATION_SPOTS.map((spot) => `${spot.x},${spot.y}`)).size).toBe(9)
+    for (const check of CHECK_SPOTS) {
+      expect(CALIBRATION_SPOTS.some((spot) => spot.x === check.x && spot.y === check.y)).toBe(false)
+    }
+  })
+})

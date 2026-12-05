@@ -1,0 +1,126 @@
+// Gaze at paragraph level. Each frame's gaze point is matched to the paragraph under it at that moment, so a
+// student who keeps their eyes still and scrolls the text under them is moving through the text. A single frame
+// is too noisy to trust, so the gaze paragraph is the one most of the last GAZE_WINDOW_MS of frames on a
+// paragraph agree on.
+import type { EpochMs, Signal } from '../types.ts'
+import {
+  GAZE_AGREE_SHARE,
+  GAZE_MIN_HIT_SHARE,
+  GAZE_MIN_SAMPLES,
+  GAZE_ON_SCREEN_SHARE,
+  GAZE_WINDOW_MS,
+} from './thresholds.ts'
+
+export interface Point {
+  x: number
+  y: number
+}
+
+/** Where the calibration dots go, as fractions of the window: corners, edge middles and centre, in this order. */
+export const CALIBRATION_SPOTS: Point[] = [
+  { x: 0.1, y: 0.1 },
+  { x: 0.5, y: 0.1 },
+  { x: 0.9, y: 0.1 },
+  { x: 0.9, y: 0.5 },
+  { x: 0.5, y: 0.5 },
+  { x: 0.1, y: 0.5 },
+  { x: 0.1, y: 0.9 },
+  { x: 0.5, y: 0.9 },
+  { x: 0.9, y: 0.9 },
+]
+
+/**
+ * Where the accuracy check's dots go: none on a calibration spot, and not all at the centre, since a model that
+ * always guesses the middle of the window would pass a check made only there.
+ */
+export const CHECK_SPOTS: Point[] = [
+  { x: 0.3, y: 0.3 },
+  { x: 0.7, y: 0.35 },
+  { x: 0.35, y: 0.75 },
+]
+
+/** A frame's gaze, located: the paragraph under it (null if none) and whether it was inside the window. */
+export interface LocatedGaze {
+  paragraphId: string | null
+  onScreen: boolean
+}
+
+interface Sample extends LocatedGaze {
+  at: EpochMs
+}
+
+export class GazeTracker {
+  private samples: Sample[] = []
+  private sent: LocatedGaze | null = null
+
+  /**
+   * One frame's gaze; null when the frame had no gaze (no face, for example). Returns a gaze Signal when the
+   * paragraph the recent frames agree on, or whether they were on the screen, changes.
+   */
+  frame(at: EpochMs, gaze: LocatedGaze | null): Signal | null {
+    this.samples.push({ at, paragraphId: gaze?.paragraphId ?? null, onScreen: gaze?.onScreen ?? false })
+    this.samples = this.samples.filter((sample) => at - sample.at < GAZE_WINDOW_MS)
+    if (this.samples.length < GAZE_MIN_SAMPLES) return null
+    const now = { paragraphId: this.paragraphNow(), onScreen: onScreenShare(this.samples) >= GAZE_ON_SCREEN_SHARE }
+    if (this.sent && this.sent.paragraphId === now.paragraphId && this.sent.onScreen === now.onScreen) return null
+    this.sent = now
+    return { type: 'gaze', at, ...now }
+  }
+
+  /**
+   * The paragraph the samples on a paragraph agree on. Samples on none (a margin, the gap between paragraphs,
+   * off the window) don't vote: with laptop-camera error, many land there while the student reads. Too few on a
+   * paragraph, and the eyes are likely elsewhere (a figure, the side panel), so it's unsure. Without agreement,
+   * the paragraph already sent stays while it keeps at least the share another one would need to take over:
+   * eyes resting near its edge would otherwise flicker to unsure and back, and each return would look like going
+   * back to it again.
+   */
+  private paragraphNow(): string | null {
+    const hits = this.samples.map((sample) => sample.paragraphId).filter((id) => id !== null)
+    if (hits.length < Math.max(GAZE_MIN_SAMPLES, GAZE_MIN_HIT_SHARE * this.samples.length)) return null
+    const agreed = agreedParagraph(hits)
+    if (agreed !== null) return agreed
+    const sent = this.sent?.paragraphId ?? null
+    if (sent !== null && share(hits, sent) >= 1 - GAZE_AGREE_SHARE) return sent
+    return null
+  }
+
+  /** Forgets the recent frames, so the next gaze is sent even if it hasn't changed. */
+  reset(): void {
+    this.samples = []
+    this.sent = null
+  }
+}
+
+/** The paragraph at least GAZE_AGREE_SHARE of the hits are on; null if none is. */
+function agreedParagraph(hits: string[]): string | null {
+  const counts = new Map<string, number>()
+  for (const id of hits) counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const [id, count] of counts) {
+    if (count / hits.length >= GAZE_AGREE_SHARE) return id
+  }
+  return null
+}
+
+function share(hits: string[], paragraphId: string): number {
+  return hits.filter((id) => id === paragraphId).length / hits.length
+}
+
+function onScreenShare(samples: Sample[]): number {
+  return samples.filter((sample) => sample.onScreen).length / samples.length
+}
+
+/**
+ * How far off the gaze is, in pixels: the median distance of the predictions from the dot the student was
+ * looking at, across all the check's dots. Null when any dot has too few predictions to tell, since a check
+ * made at one dot only could pass a model that always guesses near it.
+ */
+export function gazeErrorPx(checks: { target: Point; predictions: Point[] }[]): number | null {
+  if (checks.length === 0 || checks.some(({ predictions }) => predictions.length < GAZE_MIN_SAMPLES)) return null
+  const distances = checks.flatMap(({ target, predictions }) =>
+    predictions.map((point) => Math.hypot(point.x - target.x, point.y - target.y)),
+  )
+  distances.sort((a, b) => a - b)
+  const middle = Math.floor(distances.length / 2)
+  return distances.length % 2 === 1 ? distances[middle] : (distances[middle - 1] + distances[middle]) / 2
+}
