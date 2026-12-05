@@ -1,9 +1,13 @@
 // Browser only: the camera, through WebGazer's face tracker. Each frame becomes a head pose, and a headPose Signal
-// goes to the context layer when the pose changes. Frames go only to the face tracker, which runs in this
-// browser; nothing is recorded, saved or sent. Gaze isn't used yet.
+// goes to the context layer when the pose changes. Once the camera check has calibrated it, each frame's gaze
+// is matched to a paragraph too, and a gaze Signal goes out when that changes. Frames go only to the face
+// tracker, which runs in this browser. Nothing is recorded, saved or sent: the calibration samples stay in
+// WebGazer's memory until resetGaze() or the page closes.
 import type { WebGazer } from 'webgazer/dist/webgazer.commonjs2.js'
 import type { Signal } from '../types.ts'
+import { CHECK_SPOTS, GazeTracker, gazeErrorPx, type LocatedGaze, type Point } from './gaze.ts'
 import { HeadPoseTracker, type HeadPose } from './headPose.ts'
+import { GAZE_CHECK_S, GAZE_SAMPLE_GAP_MS, GAZE_SAMPLES_PER_DOT } from './thresholds.ts'
 
 export type CameraStatus = 'starting' | 'on' | 'stopping' | 'off' | 'blocked' | 'failed'
 
@@ -20,6 +24,11 @@ const RESTART_GAP_MS = 500
 // which it does without a word if its face tracker fails (for example when the graphics card resets).
 const NO_FRAMES_LIMIT_MS = 5000
 const WATCHDOG_INTERVAL_MS = 1000
+// A calibration dot gives up after this long without enough frames with a face, so the student can try again.
+const DOT_TIMEOUT_MS = 3000
+// The eyes take a moment to reach an accuracy-check dot after it appears, and WebGazer's Kalman filter
+// overshoots a long jump for about 25 frames before its predictions settle there.
+const GAZE_LAND_MS = 800
 
 let loading: Promise<WebGazer> | null = null
 let lastRun: Promise<void> = Promise.resolve() // there is one WebGazer per page, so each start waits for the last to stop
@@ -28,6 +37,12 @@ let poseTracker: HeadPoseTracker | null = null // while the camera is on
 let checkState: CameraCheckState = { pose: null, baselineSet: false }
 let onCheckChange: ((state: CameraCheckState) => void) | null = null
 let holdingPoses = false // from Check camera until the check shows, so no pose slips in between
+let loaded: WebGazer | null = null
+let gazeOn = false // calibrated and accurate enough to use; kept while the page is open, as WebGazer's samples are
+let gazeTracker: GazeTracker | null = null // while the camera is on
+let dot: { point: Point; left: number; nextAt: number; finish: (recorded: boolean) => void } | null = null
+let measuring: Point[] | null = null // gaze predictions for the accuracy check, while it collects them
+let calibrationRun = 0 // goes up with each resetGaze(), so an accuracy check still running ends with nothing
 
 /**
  * Turns the camera on. `onStatus` hears 'starting', then 'on', 'blocked' or 'failed' ('failed' also when the
@@ -38,13 +53,14 @@ let holdingPoses = false // from Check camera until the check shows, so no pose 
 export function startCamera(
   onSignal: (signal: Signal) => void,
   onStatus: (status: CameraStatus) => void,
+  locate: (clientX: number, clientY: number) => string | null, // the paragraph under a point in the window
   signal: AbortSignal,
 ): void {
   onStatus('starting')
   signal.addEventListener('abort', () => onStatus('stopping'), { once: true })
   lastRun = lastRun.then(async () => {
     try {
-      await run(onSignal, onStatus, signal)
+      await run(onSignal, onStatus, locate, signal)
     } catch (error) {
       console.error(error)
       if (!signal.aborted) onStatus('failed')
@@ -60,9 +76,10 @@ export function restartPoseBaseline(): void {
   setCheckState({ pose: checkState.pose, baselineSet: false })
 }
 
-/** The context layer has forgotten the camera's stretch (after the laptop slept), so the next pose is sent. */
+/** The context layer has forgotten what the camera told it (after the laptop slept), so the next pose and gaze are sent. */
 export function forgetPose(): void {
   poseTracker?.forgetPose()
+  gazeTracker?.reset()
 }
 
 /** Check camera was pressed: no pose goes to the context layer until the check closes. */
@@ -85,13 +102,89 @@ export function showCameraCheck(video: HTMLVideoElement, onChange: (state: Camer
       onCheckChange = null
       holdingPoses = false
       poseTracker?.forgetPose()
+      gazeTracker?.reset()
     }
   }
+}
+
+/** Whether gaze goes to the context layer: only once calibrated and accurate enough. */
+export function setGazeOn(on: boolean): void {
+  gazeOn = on
+  gazeTracker?.reset()
+}
+
+/**
+ * Forgets every calibration sample, so gaze is off until calibrated again, and ends a dot or accuracy check still
+ * running. Not WebGazer's clearData(), which also clears what it keeps in the browser's storage (nothing, since
+ * saving is off, but it opens the storage).
+ */
+export function resetGaze(): void {
+  setGazeOn(false)
+  dot?.finish(false) // else its next samples would go into the new calibration, at the old dot's place
+  measuring = null
+  calibrationRun += 1
+  for (const regression of loaded?.getRegression() ?? []) regression.init()
+}
+
+/**
+ * For the camera check's calibration only. The student is looking at `point` (client pixels): it becomes
+ * GAZE_SAMPLES_PER_DOT calibration samples, from frames with a face, GAZE_SAMPLE_GAP_MS apart. Resolves true
+ * once they're taken, or false if the face wasn't found in time or the camera stopped.
+ */
+export function recordDot(point: Point): Promise<boolean> {
+  dot?.finish(false)
+  if (!stream) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(false), DOT_TIMEOUT_MS)
+    const finish = (recorded: boolean) => {
+      clearTimeout(timer)
+      if (dot === request) dot = null
+      resolve(recorded)
+    }
+    const request = { point, left: GAZE_SAMPLES_PER_DOT, nextAt: Date.now() + GAZE_SAMPLE_GAP_MS, finish }
+    dot = request
+  })
+}
+
+/**
+ * For the camera check's accuracy check only. Calls `onDot` with each of CHECK_SPOTS in turn, for the dialog to
+ * show, and resolves with how far off the gaze was in pixels (see gazeErrorPx). Null if there was too little to
+ * tell, or the camera stopped or the calibration was reset on the way.
+ */
+export async function checkGazeAccuracy(onDot: (index: number) => void): Promise<number | null> {
+  const run = calibrationRun
+  const checks: { target: Point; predictions: Point[] }[] = []
+  for (const [index, spot] of CHECK_SPOTS.entries()) {
+    if (run !== calibrationRun || !stream) return null
+    onDot(index)
+    const target = { x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }
+    checks.push({ target, predictions: await measureGaze() })
+  }
+  if (run !== calibrationRun || !stream) return null
+  return gazeErrorPx(checks)
+}
+
+/**
+ * The student is looking at a dot that has just appeared: resolves with the gaze predictions from GAZE_CHECK_S,
+ * after GAZE_LAND_MS for the eyes to get there.
+ */
+function measureGaze(): Promise<Point[]> {
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      const predictions: Point[] = []
+      measuring = predictions
+      setTimeout(() => {
+        if (measuring === predictions) measuring = null
+        resolve(predictions)
+      }, GAZE_CHECK_S * 1000)
+    }, GAZE_LAND_MS)
+  })
 }
 
 async function run(
   onSignal: (signal: Signal) => void,
   onStatus: (status: CameraStatus) => void,
+  locate: (clientX: number, clientY: number) => string | null,
   signal: AbortSignal,
 ): Promise<void> {
   if (signal.aborted) return
@@ -99,6 +192,7 @@ async function run(
   if (signal.aborted) return
 
   const tracker = new HeadPoseTracker()
+  const gaze = new GazeTracker()
   const listeners = new AbortController()
   // Settles when the camera should stop: turned off, or it stopped working (`failed`).
   let failed = false
@@ -109,19 +203,22 @@ async function run(
     stop()
   }
   signal.addEventListener('abort', () => stop(), { once: true, signal: listeners.signal })
-  // A hidden tab gets no frames and the context layer forgets the pose, so the next pose is sent even if it's
-  // the same.
+  // A hidden tab gets no frames and the context layer forgets the pose, so the next pose and gaze are sent even
+  // if they're the same.
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (document.visibilityState === 'hidden') tracker.forgetPose()
+      if (document.visibilityState !== 'hidden') return
+      tracker.forgetPose()
+      gaze.reset()
     },
     { signal: listeners.signal },
   )
   let lastFrameAt = Date.now()
-  webgazer.setGazeListener(() => {
+  webgazer.setGazeListener((prediction) => {
     if (signal.aborted || failed) return
-    lastFrameAt = Date.now()
+    const now = Date.now()
+    lastFrameAt = now
     // An error here would end WebGazer's loop without a word, with the camera still on.
     try {
       const faceTracker = webgazer.getTracker()
@@ -131,10 +228,21 @@ async function run(
       faceTracker.positionsArray = null
       // A frame that finishes after the tab hides would set a pose the context layer never hears about.
       if (document.visibilityState === 'hidden') return
-      const held = tracker.frame(Date.now(), points)
+      if (points && dot && now >= dot.nextAt) {
+        // This frame's eyes, which WebGazer has just measured, belong with the dot.
+        webgazer.recordScreenPosition(dot.point.x, dot.point.y, 'click')
+        dot.left -= 1
+        dot.nextAt = now + GAZE_SAMPLE_GAP_MS
+        if (dot.left === 0) dot.finish(true)
+      }
+      if (prediction) measuring?.push({ x: prediction.x, y: prediction.y })
+      const held = tracker.frame(now, points)
       setCheckState({ pose: held ? held.pose : checkState.pose, baselineSet: tracker.hasBaseline })
-      if (held === null || onCheckChange !== null || holdingPoses) return
-      onSignal({ type: 'headPose', at: held.since, pose: held.pose })
+      if (onCheckChange !== null || holdingPoses) return
+      if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
+      if (!gazeOn) return
+      const gazeSignal = gaze.frame(now, prediction ? locateGaze(prediction, locate) : null)
+      if (gazeSignal) onSignal(gazeSignal)
     } catch (error) {
       console.error(error)
       fail()
@@ -143,7 +251,9 @@ async function run(
 
   try {
     await webgazer.begin()
-    webgazer.removeMouseEventListeners() // begin() adds them to learn gaze from clicks, which isn't used yet
+    // begin() adds them to learn gaze from clicks and mouse moves. Off: while reading, the eyes don't follow the
+    // mouse, and learning from it would make the measured accuracy untrue.
+    webgazer.removeMouseEventListeners()
   } catch (error) {
     listeners.abort()
     stopWebGazer(webgazer)
@@ -166,6 +276,7 @@ async function run(
   if (!failed && !signal.aborted) {
     stream = opened
     poseTracker = tracker
+    gazeTracker = gaze
     onStatus('on')
   }
   let lastWatchAt = Date.now()
@@ -181,6 +292,7 @@ async function run(
   await stopped
   clearInterval(watchdog)
   poseTracker = null
+  gazeTracker = null
   listeners.abort()
   stopWebGazer(webgazer)
   if (failed && !signal.aborted) onStatus('failed')
@@ -202,7 +314,19 @@ function stopWebGazer(webgazer: WebGazer): void {
   }
   stream = null
   holdingPoses = false
+  dot?.finish(false)
+  measuring = null
   setCheckState({ pose: null, baselineSet: false })
+}
+
+/** The paragraph under a gaze prediction; none off the window, where WebGazer's guesses often land. */
+function locateGaze(
+  prediction: Point,
+  locate: (clientX: number, clientY: number) => string | null,
+): LocatedGaze {
+  const onScreen =
+    prediction.x >= 0 && prediction.x < window.innerWidth && prediction.y >= 0 && prediction.y < window.innerHeight
+  return { paragraphId: onScreen ? locate(prediction.x, prediction.y) : null, onScreen }
 }
 
 function setCheckState(next: CameraCheckState): void {
@@ -223,6 +347,7 @@ function loadWebGazer(): Promise<WebGazer> {
       webgazer.saveDataAcrossSessions(false) // otherwise it keeps eye images from every click in the browser's storage
       webgazer.showVideoPreview(false)
       webgazer.showPredictionPoints(false)
+      loaded = webgazer
       return webgazer
     },
     (error: unknown) => {

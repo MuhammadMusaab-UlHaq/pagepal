@@ -5,6 +5,10 @@ declare module 'webgazer/dist/webgazer.commonjs2.js' {
     positionsArray: number[][] | null
   }
 
+  export interface Regression {
+    init(): void // forgets every calibration sample, in memory only
+  }
+
   export interface WebGazer {
     params: { faceMeshSolutionPath: string }
     saveDataAcrossSessions(save: boolean): WebGazer
@@ -13,9 +17,14 @@ declare module 'webgazer/dist/webgazer.commonjs2.js' {
     begin(): Promise<WebGazer>
     end(): WebGazer
     removeMouseEventListeners(): WebGazer
-    setGazeListener(listener: () => void): WebGazer // called once for each frame it processes
+    // Called once for each frame it processes, with where it predicts the gaze in client pixels; null with no face
+    // or before any calibration sample.
+    setGazeListener(listener: (prediction: { x: number; y: number } | null) => void): WebGazer
     clearGazeListener(): WebGazer
     getTracker(): FaceTracker
+    // Adds a calibration sample from the current frame's eyes; 'click' samples are the ones kept for good.
+    recordScreenPosition(x: number, y: number, eventType: 'click' | 'move'): WebGazer
+    getRegression(): Regression[]
   }
 
   // Vite's development server hands over the bundle's exports as the default export; a build, as named exports.

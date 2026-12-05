@@ -28,15 +28,36 @@ vi.mock('../api.ts', async (importOriginal) => {
 })
 
 // The camera, as the session sees it: each start. Aborting one reports 'stopping'; a test reports 'off'.
+type Locate = (clientX: number, clientY: number) => string | null
+
 const cameras = vi.hoisted(() => ({
-  starts: [] as { onSignal: (signal: Signal) => void; onStatus: (status: CameraStatus) => void; signal: AbortSignal }[],
+  starts: [] as {
+    onSignal: (signal: Signal) => void
+    onStatus: (status: CameraStatus) => void
+    locate: Locate
+    signal: AbortSignal
+  }[],
+  gazeOn: false,
+  gazeResets: 0,
 }))
 
 vi.mock('./camera.ts', () => ({
   forgetPose: () => {},
   holdPoses: () => {},
-  startCamera:(onSignal: (signal: Signal) => void, onStatus: (status: CameraStatus) => void, signal: AbortSignal) => {
-    cameras.starts.push({ onSignal, onStatus, signal })
+  setGazeOn: (on: boolean) => {
+    cameras.gazeOn = on
+  },
+  resetGaze: () => {
+    cameras.gazeOn = false
+    cameras.gazeResets += 1
+  },
+  startCamera: (
+    onSignal: (signal: Signal) => void,
+    onStatus: (status: CameraStatus) => void,
+    locate: Locate,
+    signal: AbortSignal,
+  ) => {
+    cameras.starts.push({ onSignal, onStatus, locate, signal })
     onStatus('starting')
     signal.addEventListener('abort', () => onStatus('stopping'), { once: true })
   },
@@ -84,6 +105,8 @@ beforeEach(async () => {
   vi.stubGlobal('document', new FakeDocument())
   vi.stubGlobal('localStorage', new FakeStorage())
   cameras.starts = []
+  cameras.gazeOn = false
+  cameras.gazeResets = 0
   server.open = null
   server.sends = []
   server.started = 0
@@ -661,6 +684,90 @@ describe('the camera', () => {
     expect(session.getSnapshot().faceMissing).toBe(false)
     await session.end()
     expect(reasons()).toEqual(["Face not in the camera's view for 10 seconds", 'Checking the camera'])
+  })
+
+  async function calibrated() {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('on')
+    session.startCalibration()
+    expect(session.finishCalibration(90)).toBe('on')
+  }
+
+  it('uses gaze only when its measured error is small enough', async () => {
+    await calibrated()
+    expect(session.getSnapshot().gaze).toBe('on')
+    expect(cameras.gazeOn).toBe(true)
+
+    session.startCalibration() // Calibrate again
+    expect(session.getSnapshot().gaze).toBe('off')
+    expect(cameras.gazeOn).toBe(false)
+    expect(session.finishCalibration(240)).toBe('tooRough')
+    expect(cameras.gazeOn).toBe(false)
+    expect(session.finishCalibration(null)).toBe('tooRough')
+  })
+
+  it('keeps the calibration across Pause and Resume, and drops it when the session ends', async () => {
+    await calibrated()
+    const resets = cameras.gazeResets
+    session.pause()
+    session.resume(DOC)
+    expect(session.getSnapshot().gaze).toBe('on')
+    expect(cameras.gazeResets).toBe(resets)
+    await session.end()
+    expect(session.getSnapshot().gaze).toBe('off')
+    expect(cameras.gazeResets).toBe(resets + 1)
+  })
+
+  it('drops the calibration when the camera is turned off, skipped or stops working', async () => {
+    await calibrated()
+    session.setCameraOn(false)
+    expect(session.getSnapshot().gaze).toBe('off')
+
+    session.setCameraOn(true)
+    cameras.starts[1].onStatus('on')
+    session.finishCalibration(90)
+    session.skipCamera()
+    expect(session.getSnapshot().gaze).toBe('off')
+
+    session.setCameraOn(true)
+    cameras.starts[2].onStatus('on')
+    session.finishCalibration(90)
+    cameras.starts[2].onStatus('failed')
+    expect(session.getSnapshot().gaze).toBe('off')
+    expect(cameras.gazeOn).toBe(false)
+  })
+
+  it('ignores a calibration that finishes after the camera stopped working or the session ended', async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    cameras.starts[0].onStatus('on')
+    session.startCalibration()
+    cameras.starts[0].onStatus('failed')
+    expect(session.finishCalibration(90)).toBe('off')
+    expect(cameras.gazeOn).toBe(false)
+
+    session.setCameraOn(true)
+    cameras.starts[1].onStatus('on')
+    session.startCalibration()
+    await session.end()
+    expect(session.finishCalibration(90)).toBe('off')
+    expect(session.getSnapshot().gaze).toBe('off')
+    expect(cameras.gazeOn).toBe(false)
+  })
+
+  it("asks the reader's view where paragraphs are, and only while it shows one", async () => {
+    session.setAccount('amna')
+    session.setCameraOn(true)
+    await startSession()
+    const { locate } = cameras.starts[0]
+    expect(locate(10, 20)).toBeNull()
+    session.setParagraphLocator((x, y) => (x === 10 && y === 20 ? 'p3' : null))
+    expect(locate(10, 20)).toBe('p3')
+    session.setParagraphLocator(null)
+    expect(locate(10, 20)).toBeNull()
   })
 })
 

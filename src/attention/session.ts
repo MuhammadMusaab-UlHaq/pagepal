@@ -13,11 +13,12 @@ import {
 } from '../api.ts'
 import { MAX_SESSION_EVENTS_PER_REQUEST } from '../limits.ts'
 import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, Signal, StudyDoc } from '../types.ts'
-import { forgetPose, holdPoses, startCamera, type CameraStatus } from './camera.ts'
+import { forgetPose, holdPoses, resetGaze, setGazeOn, startCamera, type CameraStatus } from './camera.ts'
 import { ContextLayer, type CameraStopCause, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
 import { startSensors } from './sensors.ts'
 import {
   BROWSER_FIND_BLUR_WAIT_MS,
+  GAZE_MAX_ERROR_PX,
   KEEPALIVE_MAX_BODY_BYTES,
   LOG_SEND_INTERVAL_S,
   SESSION_PAUSE_LIMIT_S,
@@ -34,6 +35,16 @@ export type CameraChoice = 'on' | 'off' | 'notAsked'
 
 /** The camera runs only while a session runs and the choice is on. */
 export type SessionCamera = CameraStatus
+
+/**
+ * Gaze, from the last calibration in the camera check: not calibrated ('off'), or calibrated and accurate
+ * enough ('on') or not ('tooRough'). Kept across Pause and Resume; dropped when the session ends or the camera
+ * is turned off or stops working.
+ */
+export type GazeStatus = 'off' | 'on' | 'tooRough'
+
+/** The paragraph under a point in the window (client pixels), from whichever view the reader shows. */
+export type ParagraphLocator = (clientX: number, clientY: number) => string | null
 
 export interface SessionOffer {
   intervention: Intervention
@@ -54,6 +65,7 @@ export interface SessionSnapshot {
   cameraChoice: CameraChoice
   cameraSkipped: boolean // turned off for this session only, while cameraChoice stays 'on'
   faceMissing: boolean   // camera is on, and the context layer's stretch has no face in view
+  gaze: GazeStatus
 }
 
 interface Current {
@@ -104,6 +116,8 @@ let account: string | null = null
 let cameraChoice: CameraChoice = 'notAsked'
 let camera: SessionCamera = 'off'
 let cameraRun: AbortController | null = null // the latest camera start: an earlier one may still be stopping
+let gaze: GazeStatus = 'off'
+let locator: ParagraphLocator | null = null
 const listeners = new Set<() => void>()
 let snapshot: SessionSnapshot = makeSnapshot(Date.now())
 
@@ -148,6 +162,7 @@ export function setCameraOn(on: boolean): void {
       cameraStopped(current, 'turnedOff')
     }
   }
+  if (!on) dropGaze()
   publish()
 }
 
@@ -163,6 +178,7 @@ export function skipCamera(): void {
     stopSessionCamera(current)
     cameraStopped(current, 'turnedOff')
   }
+  dropGaze()
   publish()
 }
 
@@ -171,6 +187,31 @@ export function checkingCamera(): void {
   if (current?.status !== 'running') return
   holdPoses()
   cameraStopped(current, 'checking')
+}
+
+/** The camera check starts calibrating gaze: the last calibration goes, and gaze is off until this one is done. */
+export function startCalibration(): void {
+  dropGaze()
+  publish()
+}
+
+/**
+ * The camera check has calibrated gaze and measured its error in pixels (null if it couldn't). Gaze is used
+ * from now on only if the error is within GAZE_MAX_ERROR_PX. A calibration that finishes after the camera has
+ * stopped or the session has paused or ended counts for nothing: stopping dropped its samples.
+ */
+export function finishCalibration(errorPx: number | null): GazeStatus {
+  if (camera !== 'on' || current?.status !== 'running') return gaze
+  gaze = errorPx !== null && errorPx <= GAZE_MAX_ERROR_PX ? 'on' : 'tooRough'
+  setGazeOn(gaze === 'on')
+  current?.layer?.setGazeInUse(gaze === 'on')
+  publish()
+  return gaze
+}
+
+/** The reader's view gives where its paragraphs are on screen; null while it shows none. Never sees the gaze. */
+export function setParagraphLocator(locate: ParagraphLocator | null): void {
+  locator = locate
 }
 
 /**
@@ -277,6 +318,7 @@ export function end(): Promise<void> {
   const now = Date.now()
   const at = Math.min(pauseLimitPassedAt(session, now) ?? now, session.softEnded?.at ?? now)
   if (session.status === 'running') stop(session, at)
+  dropGaze()
   logReplayGaps(session, at)
   handle(session, session.layer?.end(at) ?? [])
   log({ type: 'sessionEnded', at })
@@ -356,6 +398,7 @@ function run(session: Current, doc: StudyDoc, now: EpochMs): void {
     if (session.restoredState !== 'focused') log({ type: 'stateChanged', at: now, state: 'focused', reason: 'Session resumed' })
   }
   const layer = session.layer
+  layer.setGazeInUse(gaze === 'on')
   // Where the student is now becomes the furthest point reached; nothing before it counts as rereading.
   handle(session, layer.signal({ type: 'scroll', at: now, currentParagraphId: lastParagraphId, jump: true }))
 
@@ -431,9 +474,11 @@ function startSessionCamera(session: Current): void {
       if (status === 'blocked' || status === 'failed') {
         session.stopCamera = null
         cameraStopped(session, 'failed')
+        dropGaze()
       }
       publish()
     },
+    (clientX, clientY) => locator?.(clientX, clientY) ?? null,
     controller.signal,
   )
 }
@@ -453,6 +498,13 @@ function cameraStopped(session: Current, cause: CameraStopCause): void {
   const now = Date.now()
   session.checkSlept?.(now) // a camera that stops as the laptop wakes mustn't count the sleep as time away
   handle(session, session.layer.cameraStopped(now, cause))
+}
+
+/** Forgets the calibration: the next camera check calibrates again. */
+function dropGaze(): void {
+  gaze = 'off'
+  resetGaze()
+  current?.layer?.setGazeInUse(false)
 }
 
 function cameraChoiceKey(username: string): string {
@@ -689,6 +741,7 @@ function watchAccount(): void {
 
 function forget(): void {
   if (current?.status === 'running') stop(current, Date.now())
+  dropGaze() // the next account to sign in on this page calibrates for itself
   current = null
   skipStartingCamera = false
   endedAfterPauseLimit = null
@@ -723,6 +776,7 @@ function makeSnapshot(now: EpochMs): SessionSnapshot {
     cameraChoice,
     cameraSkipped: !softEnded && current !== null && current.status !== 'ended' && current.cameraSkipped,
     faceMissing: !softEnded && isFaceMissing(current),
+    gaze,
   }
 }
 
