@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
-import type { CameraChoice, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
+import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
@@ -27,6 +27,7 @@ interface BuddyPanelProps {
   cameraChoice: CameraChoice
   cameraSkipped: boolean
   faceMissing: boolean
+  gaze: GazeStatus
   cameraToggleRef: RefObject<HTMLButtonElement | null>
   onCameraOn: (on: boolean) => void
   onCheckCamera: () => void
@@ -56,6 +57,7 @@ export function BuddyPanel({
   cameraChoice,
   cameraSkipped,
   faceMissing,
+  gaze,
   cameraToggleRef,
   onCameraOn,
   onCheckCamera,
@@ -194,6 +196,7 @@ export function BuddyPanel({
           choice={cameraChoice}
           cameraSkipped={cameraSkipped}
           faceMissing={faceMissing}
+          gaze={gaze}
           toggleButtonRef={cameraToggleRef}
           onCameraOn={onCameraOn}
           onCheckCamera={onCheckCamera}

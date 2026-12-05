@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import type { CameraChoice, SessionCamera, SessionStatus } from '../attention/session.ts'
+import type { CameraChoice, GazeStatus, SessionCamera, SessionStatus } from '../attention/session.ts'
 import { CameraIcon, CameraOffIcon } from '../components/icons.tsx'
 
 interface CameraRowProps {
@@ -9,6 +9,7 @@ interface CameraRowProps {
   choice: CameraChoice
   cameraSkipped: boolean
   faceMissing: boolean
+  gaze: GazeStatus
   toggleButtonRef: RefObject<HTMLButtonElement | null>
   onCameraOn: (on: boolean) => void
   onCheckCamera: () => void
@@ -26,6 +27,7 @@ export function CameraRow({
   choice,
   cameraSkipped,
   faceMissing,
+  gaze,
   toggleButtonRef,
   onCameraOn,
   onCheckCamera,
@@ -38,7 +40,7 @@ export function CameraRow({
     <div className="camera-row">
       <p className="camera-status" role="status">
         {lightOn ? <CameraIcon /> : <CameraOffIcon />}
-        {cameraLine(hasText, status, camera, choice, cameraSkipped, faceMissing)}
+        {cameraLine(hasText, status, camera, choice, cameraSkipped, faceMissing, gaze)}
       </p>
       {hasText && choice !== 'notAsked' && (
         <div className="camera-actions">
@@ -63,12 +65,17 @@ function cameraLine(
   choice: CameraChoice,
   cameraSkipped: boolean,
   faceMissing: boolean,
+  gaze: GazeStatus,
 ): string {
   if (camera === 'stopping') return 'Turning the camera off…'
   if (!hasText || choice === 'notAsked') return 'Camera off'
   if (status === 'running') {
     if (camera === 'starting') return 'Camera starting…'
-    if (camera === 'on') return faceMissing ? 'Camera on · Face not in view' : 'Camera on'
+    if (camera === 'on') {
+      if (faceMissing) return 'Camera on · Face not in view'
+      if (gaze === 'on') return 'Camera on · head and eyes'
+      return gaze === 'tooRough' ? 'Camera on · head only, eyes too rough' : 'Camera on · head only'
+    }
     if (cameraSkipped) return 'Camera off for this session'
     return choice === 'off' ? 'Camera off · stays off next time' : 'Camera off'
   }

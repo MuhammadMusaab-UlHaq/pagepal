@@ -3,7 +3,8 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ApiError, getDoc, getDocFile, UNREACHABLE_MESSAGE } from '../api.ts'
 import * as session from '../attention/session.ts'
-import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
+import { GAZE_MARGIN_PX } from '../attention/thresholds.ts'
+import { locationOfBox, paragraphAtLocation, paragraphAtPoint } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
@@ -232,6 +233,23 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     const pages = view === 'pdf' ? pagesRef.current : textViewRef.current
     pages?.focus({ preventScroll: true })
   }, [view, controls])
+
+  // Where the view showing now has its paragraphs on screen, for the camera's gaze. The reader only answers
+  // "which paragraph is at this point"; it never sees where the student looks.
+  useEffect(() => {
+    if (view === 'text') {
+      session.setParagraphLocator((x, y) => (textViewRef.current ? paragraphInTextView(textViewRef.current, x, y) : null))
+    } else if (controls) {
+      session.setParagraphLocator((x, y) => {
+        const point = controls.pdfPointAt(x, y)
+        if (!point) return null
+        return paragraphAtPoint(doc.sections, point.page, point.x, point.y, GAZE_MARGIN_PX / point.pxPerPt)?.id ?? null
+      })
+    } else {
+      session.setParagraphLocator(null)
+    }
+    return () => session.setParagraphLocator(null)
+  }, [view, controls, doc.sections])
 
   // Leaving the reader, closing the tab or switching away from it sends the place straight away.
   useEffect(() => {
@@ -671,6 +689,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         cameraChoice={sessionNow.cameraChoice}
         cameraSkipped={sessionNow.docId === doc.id && sessionNow.cameraSkipped}
         faceMissing={sessionNow.docId === doc.id && sessionNow.faceMissing}
+        gaze={sessionNow.gaze}
         cameraToggleRef={cameraToggleRef}
         onCameraOn={changeCameraOn}
         onCheckCamera={openCameraCheck}
@@ -697,6 +716,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           initialStep={cameraDialogStep}
           fromStart={cameraDialogFromStart}
           camera={sessionNow.camera}
+          gaze={sessionNow.gaze}
           onChoose={chooseCamera}
           onSkipSession={skipCameraThisSession}
           onCameraOff={() => session.setCameraOn(false)}
@@ -710,6 +730,25 @@ function Reader({ opened, onCantShow }: ReaderProps) {
       )}
     </div>
   )
+}
+
+/** The Text view paragraph nearest a point in the window, counting only those within GAZE_MARGIN_PX of it. */
+function paragraphInTextView(view: HTMLElement, x: number, y: number): string | null {
+  // Not on the view, or on something drawn over it (the outline): no paragraph.
+  const hit = document.elementFromPoint(x, y)
+  if (!hit || !view.contains(hit)) return null
+  let nearest: string | null = null
+  let nearestDistance = Infinity
+  for (const paragraph of view.querySelectorAll<HTMLElement>('[data-paragraph-id]')) {
+    const box = paragraph.getBoundingClientRect()
+    if (box.top - GAZE_MARGIN_PX > y) break // they run down the view in reading order
+    const distance = Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom))
+    if (distance <= GAZE_MARGIN_PX && distance < nearestDistance) {
+      nearest = paragraph.dataset.paragraphId ?? null
+      nearestDistance = distance
+    }
+  }
+  return nearest
 }
 
 function backLabel(backPlace: BackPlace | undefined): string | null {

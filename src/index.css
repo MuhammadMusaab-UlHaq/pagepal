@@ -831,6 +831,111 @@ a.outline-item {
   transform: scaleX(-1);
 }
 
+.camera-preview[hidden] {
+  display: none;
+}
+
+/* Calibrating the eyes: the dialog fills the window, with one dot at a time */
+dialog.calibrating {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+
+.calibration-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(32rem, 80vw);
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.calibration-text .actions {
+  justify-content: center;
+}
+
+/* While dots show: one short block between the dots' rows, with Stop beside the words, so neither sits near a dot */
+.calibration-text.measuring {
+  top: 30%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem 1.5rem;
+  width: min(48rem, 80vw);
+}
+
+.calibration-text.measuring.accuracy {
+  top: 55%;
+}
+
+.calibration-text.measuring p {
+  max-width: 30rem;
+  margin: 0;
+}
+
+.calibration-dot {
+  position: absolute;
+  box-sizing: border-box;
+  width: 3rem;
+  min-height: 0;
+  height: 3rem;
+  margin: -1.5rem 0 0 -1.5rem; /* centred on its spot */
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  transition: transform 0.8s linear;
+}
+
+/* A small centre to look at */
+.calibration-dot::after {
+  content: '';
+  position: absolute;
+  inset: 40%;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+/* Shrinks while PagePal records it */
+.calibration-dot.recording {
+  transform: scale(0.4);
+}
+
+/* The accuracy check's dots are rings, as there's nothing to press, and so is a recording dot without motion */
+.calibration-dot.check {
+  border: 0.375rem solid var(--accent);
+  background: transparent;
+}
+
+.calibration-dot.check::after {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calibration-dot {
+    transition: none;
+  }
+
+  .calibration-dot.recording {
+    transform: none;
+    border: 0.375rem solid var(--accent);
+    background: transparent;
+  }
+
+  .calibration-dot.recording::after {
+    background: var(--accent);
+  }
+}
+
 /* Room for its longest line, so the dialog doesn't jump as the line changes */
 dialog .camera-live {
   min-height: 3lh;
@@ -846,8 +951,19 @@ dialog .camera-live {
   padding-left: 1.25rem;
 }
 
-.camera-rules + .actions {
-  margin-top: 1.5rem;
+/* Sticks to the dialog's bottom edge, over its padding too, so the rules never show under the buttons */
+.check-actions {
+  position: sticky;
+  bottom: -2rem;
+  margin: 1.5rem -2rem -2rem;
+  padding: 1rem 2rem 2rem;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.check-actions p {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
 }
 
 .messages {
