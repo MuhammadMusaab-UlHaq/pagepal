@@ -6,6 +6,13 @@ export const SIGNAL_PERSIST_S = 10   // being elsewhere must last this long to c
 export const AWAY_AFTER_S = 120
 export const RECAP_AFTER_AWAY_S = 30
 
+// Camera: head pose. The same SIGNAL_PERSIST_S and AWAY_AFTER_S apply to looking away and to leaving the camera's
+// view. These are first guesses, to be tuned live on the team's own laptops.
+export const POSE_BASELINE_S = 3     // the neutral pose is the median over the first frames with a face this long after the camera starts
+export const HEAD_TURN_YAW_DEG = 30  // turned further than this left or right of the neutral pose counts as turned away
+export const HEAD_TILT_PITCH_DEG = 25 // tilted further than this up or down from the neutral pose counts as turned away
+export const POSE_HOLD_MS = 1000     // a new pose counts only once it has held this long, so a blink or a hand passing changes nothing
+
 // Idle: no key, pointer, wheel or scroll while the page is visible and focused
 export const IDLE_CHECK_S = 180
 
