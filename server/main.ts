@@ -15,7 +15,7 @@ const PROJECT_DIR = join(import.meta.dirname, '..')
 const DATA_DIR = join(PROJECT_DIR, 'data')
 const DIST_DIR = join(PROJECT_DIR, 'dist')
 const INDEX_FILE = join(DIST_DIR, 'index.html')
-const ENV_FILE = join(PROJECT_DIR, '.env') // the Gemini API key
+const ENV_FILE = join(PROJECT_DIR, '.env') // the Groq API key
 
 // Settings already in the environment win over .env.
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE)
@@ -59,7 +59,7 @@ if (dev) {
   built.get('/{*splat}', (_req, res) => res.sendFile(INDEX_FILE))
   frontend = built
 }
-httpServer.on('request', createApp(db, frontend))
+httpServer.on('request', createApp(db, frontend, llm ?? undefined))
 
 httpServer.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code !== 'EADDRINUSE') throw error
@@ -68,7 +68,7 @@ httpServer.on('error', (error: NodeJS.ErrnoException) => {
 })
 httpServer.listen(PORT, HOST, () => {
   console.log(`PagePal is running at http://localhost:${PORT}`)
-  if (!llm) console.log('Buddy answers are off: add GEMINI_API_KEY to .env (see .env.example).')
+  if (!llm) console.log('Buddy answers are off: add GROQ_API_KEY to .env (see .env.example).')
 })
 
 function isInDataDir(file: string): boolean {

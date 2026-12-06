@@ -6,7 +6,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import express from 'express'
 import type { ErrorRequestHandler, Express, RequestHandler } from 'express'
 import { authRouter } from './auth.ts'
+import { buddyRouter } from './buddy.ts'
 import { docsRouter, SMALL_JSON_LIMIT_BYTES } from './docs.ts'
+import { noLlm } from './llm.ts'
+import type { Llm } from './llm.ts'
 import { sessionsRouter } from './sessions.ts'
 
 const ALLOWED_HOSTNAMES = new Set(['localhost', '127.0.0.1'])
@@ -21,8 +24,11 @@ const FACE_MESH_DIR = join(
 const JSON_ONLY_METHODS = new Set(['POST', 'PUT', 'DELETE'])
 const NOT_PAGES = ['/api/', '/pdfjs/', '/mediapipe/']
 
-/** `frontend` serves the app's pages: Vite in development, the built files otherwise. */
-export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express {
+/**
+ * `frontend` serves the app's pages: Vite in development, the built files otherwise. `llm` writes the buddy's
+ * answers; tests pass a stand-in, and without one the buddy is off.
+ */
+export function createApp(db: DatabaseSync, frontend?: RequestHandler, llm: Llm = noLlm): Express {
   const app = express()
   app.disable('x-powered-by')
   // Express would hash each response for an ETag, a PDF of up to 50 MB included, and API responses are no-store anyway.
@@ -72,6 +78,7 @@ export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express 
 
   app.use('/api/docs', docsRouter(db))
   app.use('/api/sessions', sessionsRouter(db))
+  app.use('/api/buddy', buddyRouter(db, llm))
   app.use('/api', express.json({ limit: SMALL_JSON_LIMIT_BYTES }), authRouter(db))
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'notFound' })
