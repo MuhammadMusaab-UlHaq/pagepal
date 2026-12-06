@@ -12,3 +12,4 @@ export const ZOOM_MAX = 4   // 400%
 export const MAX_SESSION_EVENTS_PER_REQUEST = 200
 export const MAX_EVENT_TEXT_CHARS = 300        // a state's reason, and each line of an offer's "why now"
 export const MAX_INTERVENTION_PARAGRAPHS = 50
+export const MAX_CHAT_QUESTION_CHARS = 500   // a chat question to the buddy; the browser's input stops here too
