@@ -7,6 +7,7 @@ import express from 'express'
 import type { RequestHandler } from 'express'
 import { createApp } from './app.ts'
 import { openDatabase } from './db.ts'
+import { llmFromEnv } from './llm.ts'
 
 const PORT = 5173
 const HOST = '127.0.0.1' // loopback only: nothing else on the network can reach the server
@@ -14,6 +15,11 @@ const PROJECT_DIR = join(import.meta.dirname, '..')
 const DATA_DIR = join(PROJECT_DIR, 'data')
 const DIST_DIR = join(PROJECT_DIR, 'dist')
 const INDEX_FILE = join(DIST_DIR, 'index.html')
+const ENV_FILE = join(PROJECT_DIR, '.env') // the Gemini API key
+
+// Settings already in the environment win over .env.
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE)
+const llm = llmFromEnv(process.env)
 
 const dev = process.argv.includes('--dev')
 if (!dev && !existsSync(INDEX_FILE)) {
@@ -62,6 +68,7 @@ httpServer.on('error', (error: NodeJS.ErrnoException) => {
 })
 httpServer.listen(PORT, HOST, () => {
   console.log(`PagePal is running at http://localhost:${PORT}`)
+  if (!llm) console.log('Buddy answers are off: add GEMINI_API_KEY to .env (see .env.example).')
 })
 
 function isInDataDir(file: string): boolean {
