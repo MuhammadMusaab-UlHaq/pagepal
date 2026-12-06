@@ -21,7 +21,15 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 and create an account. In a user study, the participant number works well as the username.
+Then open http://localhost:5173 and create an account.
+
+The buddy's recaps, explanations, quizzes and answers to your questions are written by Groq, an online AI service, so they need a Groq API key. Without one, everything else works and the buddy stays quiet. To add a key:
+
+1. Create a key at https://console.groq.com/keys.
+2. Copy `.env.example` to `.env` in this folder and put the key after `GROQ_API_KEY=`.
+3. Stop PagePal (Ctrl+C) and run `npm run dev` again. PagePal reads `.env` only when it starts; until there's a key, it says "Buddy answers are off" when it starts.
+
+`.env` stays on this laptop: git ignores it and the browser can't load it. In a user study, the participant number works well as the username.
 
 Use `localhost` in the address. A page opened at `127.0.0.1` is sent on to `localhost`, because WebGazer, the face tracker the camera uses, shows a warning each time the camera starts anywhere else. PagePal only listens on 127.0.0.1, so other addresses can't connect, and any other host name that points there gets a 403 error.
 
@@ -39,6 +47,8 @@ npm start
 ## Your data
 
 Accounts, PDFs and reading positions are stored in `data/pagepal.db` in this folder. The server only listens on this laptop, so nothing else on the network can reach it.
+
+The buddy is the one part of PagePal that sends anything off this laptop. To write a recap, an explanation, a quiz or an answer to your question, PagePal sends Groq the text of the paragraphs it is about, their section titles, and your question if you asked one. It sends nothing else: not your account, not the PDF file, not your session log, and nothing from the camera. Neither PagePal nor Groq keeps that text or Groq's answers by default, but Groq may keep its request logs for up to 30 days when it is fixing a problem with its service or looking into suspected abuse ([Groq: your data](https://console.groq.com/docs/your-data)). Without a Groq key, nothing is sent at all.
 
 A study session (from Start session to End session) keeps a log in the same account: each change of state with its reason (for example "On another tab or app for 10 seconds"), what the buddy offered and why, your answer to each offer, and when you paused and resumed. It stays in your account on this laptop. It never includes the paragraphs of your PDF or any video, picture or face measurement from the camera, though a reason can say that you turned away from the screen, were out of the camera's view or went back to the same part with your eyes, and a section's title can appear in the reason for a quiz offer.
 
