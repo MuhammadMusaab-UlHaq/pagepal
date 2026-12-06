@@ -8,6 +8,8 @@ import { pickParagraphs } from './buddy.ts'
 import { openDatabase } from './db.ts'
 import { LlmError } from './llm.ts'
 import type { Llm, LlmFailure, LlmRequest } from './llm.ts'
+import { QUIZ_SCHEMA } from './quiz.ts'
+import type { QuizQuestion } from './quiz.ts'
 
 const PDF_BYTES = Buffer.from('%PDF-1.4\n% Stands in for a real PDF.\n%%EOF\n')
 
@@ -33,13 +35,19 @@ const NEW_DOC: NewDoc = {
 
 // Stands in for Groq: records what it was asked and answers as the test says.
 const asked: LlmRequest[] = []
+const schemas: object[] = []
 let answer: () => Promise<string>
+let jsonAnswer: () => Promise<unknown>
 const fakeLlm: Llm = {
   text(request) {
     asked.push(request)
     return answer()
   },
-  json: () => Promise.reject(new LlmError('failed')),
+  json(request, schema) {
+    asked.push(request)
+    schemas.push(schema)
+    return jsonAnswer()
+  },
 }
 
 let server: http.Server
@@ -60,7 +68,9 @@ afterAll(async () => {
 
 beforeEach(() => {
   asked.length = 0
+  schemas.length = 0
   answer = () => Promise.resolve('A short answer.')
+  jsonAnswer = () => Promise.reject(new LlmError('failed'))
 })
 
 async function listen(s: http.Server): Promise<string> {
@@ -138,6 +148,34 @@ describe('buddy answers', { timeout: 30_000 }, () => {
     expect(asked[0].system).toMatch(/Never fill gaps with general knowledge/)
 
     await expectError(await post('/api/buddy/explain', { docId, paragraphIds: ['p3', 'p4'] }, { cookie }), 400, 'invalidRequest')
+  })
+
+  it('quizzes on the asked-for paragraphs and returns checked questions', async () => {
+    const cookie = await signUp('reader8')
+    const docId = await addDoc(cookie)
+    const question = { question: 'What turns light into sugar?', options: ['Chlorophyll', 'Oxygen', 'Roots'], answer: 0 }
+    jsonAnswer = () => Promise.resolve({ questions: [question] })
+
+    const response = await post('/api/buddy/quiz', { docId, paragraphIds: ['p3', 'p4'] }, { cookie })
+    expect(response.status).toBe(200)
+    const { questions } = (await response.json()) as { questions: QuizQuestion[] }
+    expect(questions).toHaveLength(1)
+    expect(questions[0].question).toBe(question.question)
+    expect(questions[0].options[questions[0].answer]).toBe('Chlorophyll')
+
+    expect(schemas).toEqual([QUIZ_SCHEMA])
+    expect(asked[0].prompt).toContain('Section: Photosynthesis\n\nChlorophyll turns light into sugar.\n\nOxygen is released.')
+    expect(asked[0].prompt).toMatch(/exactly 3 options/)
+    expect(asked[0].prompt).not.toContain('Plants need light.')
+  })
+
+  it("answers 502 when Groq's quiz can't be used, without sending any of it", async () => {
+    const cookie = await signUp('reader9')
+    const docId = await addDoc(cookie)
+    jsonAnswer = () => Promise.resolve({ questions: [{ question: 'Which?', options: ['A', 'B'], answer: 0 }] })
+    await expectError(await post('/api/buddy/quiz', { docId, paragraphIds: ['p3'] }, { cookie }), 502, 'buddyFailed')
+    jsonAnswer = () => Promise.reject(new LlmError('busy', 429))
+    await expectError(await post('/api/buddy/quiz', { docId, paragraphIds: ['p3'] }, { cookie }), 429, 'buddyBusy')
   })
 
   it("needs a signed-in user and a doc of theirs, and doesn't ask Groq otherwise", async () => {

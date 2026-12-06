@@ -45,6 +45,21 @@ export function explainPrompt(reading: ReadingParagraph[]): LlmRequest {
   }
 }
 
+export function quizPrompt(reading: ReadingParagraph[]): LlmRequest {
+  return {
+    system: RULES,
+    prompt: [
+      readingBlock(reading),
+      'The student just finished this section. Write a short multiple-choice quiz in JSON to check they understood it.',
+      'Write 1 question if the text is short, or 2 if it has more than one main idea. Each question has exactly 3 ' +
+        'options, and exactly one of them is right.',
+      'Every question must be answerable from the text alone, about its main ideas, not small details like ' +
+        'names of people, page numbers or headings. The wrong options must be clearly wrong according to the text.',
+      'Give "answer" as the position of the right option in "options": 0, 1 or 2.',
+    ].join('\n\n'),
+  }
+}
+
 function readingBlock(reading: ReadingParagraph[]): string {
   const parts: string[] = []
   let title: string | null = null

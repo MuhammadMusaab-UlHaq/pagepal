@@ -1,4 +1,4 @@
-// The buddy's answers: recaps and simpler explanations of the signed-in user's own paragraphs.
+// The buddy's answers: recaps, simpler explanations and quizzes on the signed-in user's own paragraphs.
 // The browser names paragraphs by ID and the server reads their text from the stored doc, so Groq only ever
 // sees text from a PDF this user added. Nothing here stores or logs that text or Groq's answers.
 import type { DatabaseSync } from 'node:sqlite'
@@ -10,8 +10,9 @@ import { currentUser, requireUser } from './auth.ts'
 import { PARAGRAPH_ID_PATTERN, SMALL_JSON_LIMIT_BYTES, isRecord } from './docs.ts'
 import { LlmError } from './llm.ts'
 import type { Llm, LlmFailure } from './llm.ts'
-import { explainPrompt, recapPrompt } from './prompts.ts'
+import { explainPrompt, quizPrompt, recapPrompt } from './prompts.ts'
 import type { ReadingParagraph } from './prompts.ts'
+import { QUIZ_SCHEMA, readQuiz } from './quiz.ts'
 
 const MAX_DOC_ID_CHARS = 100
 
@@ -36,13 +37,19 @@ export function buddyRouter(db: DatabaseSync, llm: Llm): Router {
   // A recap covers the paragraphs read before a distraction; the context layer picks them.
   router.post('/recap', async (req, res) => {
     const reading = lookUp(res, readAsk(req.body, MAX_INTERVENTION_PARAGRAPHS))
-    if (reading) await reply(res, () => llm.text(recapPrompt(reading)))
+    if (reading) await reply(res, async () => ({ text: await llm.text(recapPrompt(reading)) }))
   })
 
   // An explanation is always about the one paragraph the student keeps rereading.
   router.post('/explain', async (req, res) => {
     const reading = lookUp(res, readAsk(req.body, 1))
-    if (reading) await reply(res, () => llm.text(explainPrompt(reading)))
+    if (reading) await reply(res, async () => ({ text: await llm.text(explainPrompt(reading)) }))
+  })
+
+  // A quiz checks the section just finished; the context layer passes its paragraphs.
+  router.post('/quiz', async (req, res) => {
+    const reading = lookUp(res, readAsk(req.body, MAX_INTERVENTION_PARAGRAPHS))
+    if (reading) await reply(res, async () => ({ questions: readQuiz(await llm.json(quizPrompt(reading), QUIZ_SCHEMA)) }))
   })
 
   /** The asked-for paragraphs in reading order, or null once it has sent the error. */
@@ -65,9 +72,9 @@ export function buddyRouter(db: DatabaseSync, llm: Llm): Router {
   return router
 }
 
-async function reply(res: Response, answer: () => Promise<string>): Promise<void> {
+async function reply(res: Response, answer: () => Promise<object>): Promise<void> {
   try {
-    res.json({ text: await answer() })
+    res.json(await answer())
   } catch (error) {
     if (!(error instanceof LlmError)) throw error
     // The kind and Groq's status only, never the text, so a bad key or model name shows up here.
