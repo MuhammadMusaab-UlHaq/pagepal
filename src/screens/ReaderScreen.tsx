@@ -1,7 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ApiError, getDoc, getDocFile, getExplanation, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
+import { ApiError, getDoc, getDocFile, getExplanation, getQuiz, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
 import * as session from '../attention/session.ts'
 import { GAZE_MARGIN_PX } from '../attention/thresholds.ts'
 import { locationOfBox, paragraphAtLocation, paragraphAtPoint } from '../pdf/paragraphGeometry.ts'
@@ -544,7 +544,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   /**
    * A recap goes back to where the student was and an explanation opens Text view at the paragraph, while the
-   * buddy writes its answer into the card. A quiz stays put; its card is still a placeholder.
+   * buddy writes its answer into the card. A quiz stays put.
    */
   function acceptOffer({ intervention }: session.SessionOffer) {
     session.answer(intervention.id, 'accepted')
@@ -566,20 +566,18 @@ function Reader({ opened, onCantShow }: ReaderProps) {
    */
   function writeAnswer({ kind, paragraphIds }: Intervention) {
     answerRequest.current?.abort()
-    answerRequest.current = null
-    if (kind === 'quiz') {
-      setAnswer(null)
-      return
-    }
     const request = new AbortController()
     answerRequest.current = request
     const signal = AbortSignal.any([request.signal, readerGone.current.signal])
     setAnswer({ status: 'writing' })
     const ask = { docId: doc.id, paragraphIds }
-    const write = kind === 'recap' ? getRecap(ask, signal) : getExplanation(ask, signal)
+    const write: Promise<BuddyAnswer> =
+      kind === 'quiz'
+        ? getQuiz(ask, signal).then((questions) => ({ status: 'quiz', questions }))
+        : (kind === 'recap' ? getRecap(ask, signal) : getExplanation(ask, signal)).then((text) => ({ status: 'done', text }))
     write.then(
-      (text) => {
-        if (!signal.aborted) setAnswer({ status: 'done', text })
+      (written) => {
+        if (!signal.aborted) setAnswer(written)
       },
       (error: unknown) => {
         // After a 401, App shows the sign-in screen instead.
@@ -740,6 +738,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         accepted={sessionStatus === 'running' || sessionStatus === 'paused' ? accepted : null}
         answer={answer}
         onRetryAnswer={() => accepted && writeAnswer(accepted)}
+        onQuizFinished={(correct, total) => accepted && session.quizAnswered(accepted.id, correct, total)}
         notNow={notNow}
         saveFailing={saveFailing}
         logFailing={sessionNow.logFailing}

@@ -319,6 +319,24 @@ describe('ending', () => {
   })
 })
 
+describe('quiz scores', () => {
+  it('logs the score of a finished quiz, and nothing of its questions', async () => {
+    await startSession()
+    session.quizAnswered('offer-7', 1, 2)
+    await wait(30)
+    expect(logged()).toContainEqual({ type: 'quizAnswered', at: expect.any(Number), interventionId: 'offer-7', correct: 1, total: 2 })
+  })
+
+  it("doesn't log a score once the session has ended, or with no session", async () => {
+    session.quizAnswered('offer-1', 1, 1)
+    await startSession()
+    await session.end()
+    session.quizAnswered('offer-2', 2, 2)
+    await wait(30)
+    expect(loggedTypes()).not.toContain('quizAnswered')
+  })
+})
+
 describe('ending with End session, which can be undone', () => {
   function sessionEndedCount() {
     return loggedTypes().filter((type) => type === 'sessionEnded').length

@@ -1,7 +1,8 @@
-import type { RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import type { SessionOffer } from '../attention/session.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
-import { AFTER_YES, offerAsk, offerTime, QUIZ_PLACEHOLDER, writingText, type BuddyAnswer } from './offerText.ts'
+import { AFTER_YES, offerAsk, offerTime, writingText, type BuddyAnswer } from './offerText.ts'
+import { QuizCard } from './QuizCard.tsx'
 
 interface OfferProps {
   offer: SessionOffer
@@ -44,15 +45,18 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
 interface AcceptedProps {
   kind: InterventionKind
   at: EpochMs // when the offer was made
-  answer: BuddyAnswer | null // null for a quiz, until the quiz card is built
+  answer: BuddyAnswer | null
   cardRef: RefObject<HTMLElement | null>
   onRetry: () => void
+  onQuizFinished: (correct: number, total: number) => void
   onClose: () => void
 }
 
 /** After Yes: what the buddy did, then its answer as Groq writes it. */
-export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onClose }: AcceptedProps) {
+export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onQuizFinished, onClose }: AcceptedProps) {
   const done = AFTER_YES[kind]
+  const [quizDone, setQuizDone] = useState(false)
+  const finished = answer?.status === 'done' || quizDone
   return (
     <section ref={cardRef} className="offer-card" aria-labelledby="offer-label" tabIndex={-1}>
       <h3 id="offer-label" className="offer-label">
@@ -64,11 +68,17 @@ export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onClose 
         {answer?.status === 'writing' && <p className="buddy-writing">{writingText(kind)}</p>}
         {answer?.status === 'done' && <p className="buddy-answer">{answer.text}</p>}
         {answer?.status === 'failed' && <p className="notice">{answer.trouble.text}</p>}
+        {/* The quiz itself stays out of this region, or every answer would read the whole quiz out again */}
+        {answer?.status === 'quiz' && <p className="visually-hidden">Your quiz is ready.</p>}
       </div>
-      {answer === null && (
-        <p className="offer-placeholder">
-          <strong>Placeholder:</strong> {QUIZ_PLACEHOLDER}
-        </p>
+      {answer?.status === 'quiz' && (
+        <QuizCard
+          questions={answer.questions}
+          onFinished={(correct, total) => {
+            setQuizDone(true)
+            onQuizFinished(correct, total)
+          }}
+        />
       )}
       <div className="offer-actions">
         {answer?.status === 'failed' && answer.trouble.canRetry && (
@@ -77,7 +87,7 @@ export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onClose 
           </button>
         )}
         <button type="button" onClick={onClose}>
-          {answer?.status === 'done' ? 'Got it' : 'Close'}
+          {finished ? 'Got it' : 'Close'}
         </button>
       </div>
     </section>

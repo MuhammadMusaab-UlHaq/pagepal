@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, UNREACHABLE_MESSAGE } from '../api.ts'
-import { buddyTrouble } from './offerText.ts'
+import { buddyTrouble, optionLetter, quizFeedback, quizScoreText } from './offerText.ts'
 
 describe('buddyTrouble', () => {
   it('says the buddy is off, with nothing to retry', () => {
@@ -26,5 +26,25 @@ describe('buddyTrouble', () => {
 
   it('treats anything unexpected as a failure worth retrying', () => {
     expect(buddyTrouble(new TypeError('boom'), 'recap')).toEqual({ text: 'Something went wrong while writing your recap. Try again?', canRetry: true })
+  })
+})
+
+describe('quiz words', () => {
+  const question = { question: 'What do leaves use?', options: ['Sound', 'Light', 'Wind'], answer: 1 }
+
+  it('names options A, B and C', () => {
+    expect([0, 1, 2].map(optionLetter)).toEqual(['A', 'B', 'C'])
+  })
+
+  it('says right, or which option was right', () => {
+    expect(quizFeedback(question, 1)).toBe('Right!')
+    expect(quizFeedback(question, 2)).toBe('Not quite. The answer is B: Light')
+  })
+
+  it('gives the score kindly', () => {
+    expect(quizScoreText(1, 1)).toBe('You got it right. Nice work!')
+    expect(quizScoreText(2, 2)).toBe('You got both right. Nice work!')
+    expect(quizScoreText(1, 2)).toBe('You got 1 of 2 right. Good effort!')
+    expect(quizScoreText(0, 2)).toBe('You got 0 of 2 right. It might help to look over this section again.')
   })
 })

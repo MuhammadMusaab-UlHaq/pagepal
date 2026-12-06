@@ -1036,11 +1036,61 @@ dialog .camera-live {
   font-style: italic;
 }
 
-/* Marked as a stand-in, so nobody in the study takes it for the buddy's answer */
-.offer-placeholder {
-  padding: 0.75rem 1rem;
-  border: 2px dashed var(--muted);
+/* The quiz: options stacked full width, so long ones wrap and every target is big. No green or red: the one
+   accent marks the right answer, and words say which was right and which was picked. */
+.quiz-progress {
+  color: var(--muted);
+}
+
+.quiz-question {
+  font-weight: 600;
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.quiz-options button {
+  text-align: start;
+}
+
+.quiz-letter {
+  font-weight: 700;
+}
+
+.quiz-results {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.quiz-results li {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 2px solid transparent;
   border-radius: 0.5rem;
+}
+
+.quiz-results .quiz-right {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.quiz-results .quiz-wrong {
+  border: 2px dashed var(--muted);
+}
+
+.quiz-mark {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.quiz-feedback,
+.quiz-score {
+  font-weight: 600;
 }
 
 /* The reader's loading and error messages, a card at the top of the space beside the rail */

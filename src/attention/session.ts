@@ -358,6 +358,16 @@ export function answer(offerId: string, response: 'accepted' | 'notNow'): void {
 }
 
 /**
+ * The student finished the quiz of an accepted offer. Logged once, with the score only: never the questions,
+ * which hold the PDF's text. A quiz left unfinished isn't logged; its offer already shows it was accepted.
+ */
+export function quizAnswered(offerId: string, correct: number, total: number): void {
+  // The server refuses events after the session's end.
+  if (!current || current.status === 'ended') return
+  log({ type: 'quizAnswered', at: Date.now(), interventionId: offerId, correct, total })
+}
+
+/**
  * The reader's current paragraph (on the reading line) changed; null when there is none. Call it once when a
  * doc opens too. `jump`: deliberate navigation (outline, search, links, page box, zoom, view switch), which
  * never counts as rereading.

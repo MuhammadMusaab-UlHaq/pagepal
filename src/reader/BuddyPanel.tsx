@@ -35,9 +35,10 @@ interface BuddyPanelProps {
   endedAfterPauseLimit: number | null // minutes of the last session, if it ended after its pause passed the limit
   offer: SessionOffer | null
   canUndoEnd: boolean // after End session, until the end is final
-  accepted: { kind: InterventionKind; at: EpochMs } | null // after Yes, until the next offer or Close
-  answer: BuddyAnswer | null // the buddy's answer to the accepted offer; null for a quiz for now
+  accepted: { id: string; kind: InterventionKind; at: EpochMs } | null // after Yes, until the next offer or Close
+  answer: BuddyAnswer | null // the buddy's answer to the accepted offer
   onRetryAnswer: () => void
+  onQuizFinished: (correct: number, total: number) => void
   notNow: InterventionKind | null // after Not now, until the next offer or a change of session
   saveFailing: boolean
   logFailing: boolean
@@ -70,6 +71,7 @@ export function BuddyPanel({
   accepted,
   answer,
   onRetryAnswer,
+  onQuizFinished,
   notNow,
   saveFailing,
   logFailing,
@@ -141,11 +143,13 @@ export function BuddyPanel({
     if (accepted) {
       return (
         <AcceptedOfferCard
+          key={accepted.id}
           kind={accepted.kind}
           at={accepted.at}
           answer={answer}
           cardRef={acceptedRef}
           onRetry={onRetryAnswer}
+          onQuizFinished={onQuizFinished}
           onClose={() => answerThen(onCloseAccepted, () => messagesHeadingRef.current)}
         />
       )
@@ -180,7 +184,7 @@ export function BuddyPanel({
         if (otherPausedMinutes !== null) {
           return `You have a paused session on another PDF (${together(otherPausedMinutes)}). Starting a session here ends that one.`
         }
-        return 'Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop.'
+        return "Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop. Only when you say Yes to an offer does PagePal send the paragraphs it's about to Groq, an online AI service, to write the answer."
       case 'running':
         return 'Nothing yet. When your buddy has a suggestion, it will show here with the reason why.'
       case 'paused':

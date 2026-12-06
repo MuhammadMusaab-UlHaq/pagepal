@@ -1,13 +1,11 @@
-// The buddy's words around an offer. The quiz's stand-in after Yes marks where the quiz goes once it's built.
+// The buddy's words around an offer, and around its answer after Yes.
 import { ApiError, UNREACHABLE_MESSAGE } from '../api.ts'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { SessionOffer } from '../attention/session.ts'
 import { NOT_NOW_QUIET_S } from '../attention/thresholds.ts'
-import type { EpochMs, InterventionKind, Section } from '../types.ts'
+import type { EpochMs, InterventionKind, QuizQuestion, Section } from '../types.ts'
 
-export const QUIZ_PLACEHOLDER = 'a short quiz on this section will appear here.'
-
-/** What the buddy has done after Yes, said before the placeholder; null when it did nothing. */
+/** What the buddy has done after Yes, said before its answer; null when it did nothing. */
 export const AFTER_YES: Record<InterventionKind, string | null> = {
   recap: "I've taken you back to where you were.",
   explain: "I've opened this paragraph at the top of Text view. To go back to the page, choose PDF in the bar.",
@@ -56,7 +54,29 @@ const ANSWER_NOUNS: Record<BuddyAnswerKind, string> = {
 export type BuddyAnswer =
   | { status: 'writing' }
   | { status: 'done'; text: string }
+  | { status: 'quiz'; questions: QuizQuestion[] }
   | { status: 'failed'; trouble: BuddyTrouble }
+
+/** A, B, C: how the quiz names its options, on screen and when saying which one was right. */
+export function optionLetter(index: number): string {
+  return String.fromCharCode(65 + index)
+}
+
+/** Said right after the student picks an option. */
+export function quizFeedback(question: QuizQuestion, picked: number): string {
+  if (picked === question.answer) return 'Right!'
+  return `Not quite. The answer is ${optionLetter(question.answer)}: ${question.options[question.answer]}`
+}
+
+/** Said when the quiz is done. Kind either way: the quiz is a check, not a test. */
+export function quizScoreText(correct: number, total: number): string {
+  if (correct === total) {
+    if (total === 1) return 'You got it right. Nice work!'
+    return total === 2 ? 'You got both right. Nice work!' : `You got all ${total} right. Nice work!`
+  }
+  const score = `You got ${correct} of ${total} right.`
+  return correct === 0 ? `${score} It might help to look over this section again.` : `${score} Good effort!`
+}
 
 /** Shown while Groq writes, which takes a second or two. */
 export function writingText(kind: BuddyAnswerKind): string {
