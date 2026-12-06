@@ -1,7 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ApiError, getDoc, getDocFile, UNREACHABLE_MESSAGE } from '../api.ts'
+import { ApiError, getDoc, getDocFile, getExplanation, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
 import * as session from '../attention/session.ts'
 import { GAZE_MARGIN_PX } from '../attention/thresholds.ts'
 import { locationOfBox, paragraphAtLocation, paragraphAtPoint } from '../pdf/paragraphGeometry.ts'
@@ -12,6 +12,7 @@ import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
 import { OutlinePanel, type OutlineItem } from '../reader/OutlinePanel.tsx'
+import { buddyTrouble, type BuddyAnswer } from '../reader/offerText.ts'
 import { PdfView } from '../reader/PdfView.tsx'
 import { savePositionNow, savePositionSoon } from '../reader/positionSaver.ts'
 import { SessionControls } from '../reader/SessionControls.tsx'
@@ -19,7 +20,7 @@ import { TextView, type TextStart } from '../reader/TextView.tsx'
 import { useSession } from '../reader/useSession.ts'
 import { placeToReturnTo, type Place, type ViewSwitch } from '../reader/viewSwitch.ts'
 import { LIBRARY_PATH, navigate } from '../router.ts'
-import type { Box, EpochMs, InterventionKind, Paragraph, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
+import type { Box, Intervention, InterventionKind, Paragraph, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
 
 /**
  * How long deliberate navigation waits for the paragraph change it causes. A jump that lands on the paragraph
@@ -194,7 +195,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [cameraDialogFromStart, setCameraDialogFromStart] = useState(false)
   const openedFromCheck = useRef(false)
   // The offer said Yes to, until the next or Close
-  const [accepted, setAccepted] = useState<{ kind: InterventionKind; at: EpochMs } | null>(null)
+  const [accepted, setAccepted] = useState<Intervention | null>(null)
+  const [answer, setAnswer] = useState<BuddyAnswer | null>(null) // the buddy's answer to `accepted`
+  const answerRequest = useRef<AbortController | null>(null) // the Groq call in flight, if any
   const [notNow, setNotNow] = useState<InterventionKind | null>(null) // until the next offer or a change of session
   const sessionNow = useSession()
   const readerGone = useRef(new AbortController()) // aborted when the reader closes
@@ -287,7 +290,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     return session.subscribe(() => {
       const { offer, status } = session.getSnapshot()
       if (offer) {
-        setAccepted(null)
+        closeAccepted()
         setNotNow(null)
       }
       if (status !== lastStatus) {
@@ -516,7 +519,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   /** False if the session didn't start. */
   async function startSession(): Promise<boolean> {
     setStartFailing(false)
-    setAccepted(null)
+    closeAccepted()
     setNotNow(null)
     try {
       await session.start(doc, readerGone.current.signal)
@@ -540,13 +543,14 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   }
 
   /**
-   * Stand-ins until the buddy's language model is added: a recap goes back to where the student was, an
-   * explanation opens Text view at the paragraph, and a quiz stays put. The card then shows a placeholder.
+   * A recap goes back to where the student was and an explanation opens Text view at the paragraph, while the
+   * buddy writes its answer into the card. A quiz stays put; its card is still a placeholder.
    */
   function acceptOffer({ intervention }: session.SessionOffer) {
     session.answer(intervention.id, 'accepted')
-    setAccepted({ kind: intervention.kind, at: intervention.at })
+    setAccepted(intervention)
     setNotNow(null)
+    writeAnswer(intervention)
     const { kind, paragraphIds } = intervention
     if (kind === 'recap') {
       goToParagraph(paragraphIds[paragraphIds.length - 1])
@@ -554,6 +558,42 @@ function Reader({ opened, onCantShow }: ReaderProps) {
       if (view === 'pdf') toggleView(paragraphIds[0])
       else goToParagraph(paragraphIds[0])
     }
+  }
+
+  /**
+   * Asks Groq for the answer. Started from Yes or Try again, never from an effect, so text goes to Groq only
+   * when the student asked for it (and React's development double-run can't send it twice).
+   */
+  function writeAnswer({ kind, paragraphIds }: Intervention) {
+    answerRequest.current?.abort()
+    answerRequest.current = null
+    if (kind === 'quiz') {
+      setAnswer(null)
+      return
+    }
+    const request = new AbortController()
+    answerRequest.current = request
+    const signal = AbortSignal.any([request.signal, readerGone.current.signal])
+    setAnswer({ status: 'writing' })
+    const ask = { docId: doc.id, paragraphIds }
+    const write = kind === 'recap' ? getRecap(ask, signal) : getExplanation(ask, signal)
+    write.then(
+      (text) => {
+        if (!signal.aborted) setAnswer({ status: 'done', text })
+      },
+      (error: unknown) => {
+        // After a 401, App shows the sign-in screen instead.
+        if (!signal.aborted) setAnswer({ status: 'failed', trouble: buddyTrouble(error, kind) })
+      },
+    )
+  }
+
+  /** Stops any answer still being written: its card is gone. */
+  function closeAccepted() {
+    answerRequest.current?.abort()
+    answerRequest.current = null
+    setAccepted(null)
+    setAnswer(null)
   }
 
   function currentPlace(): Place | null {
@@ -698,6 +738,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         offer={offer}
         canUndoEnd={canUndoEnd}
         accepted={sessionStatus === 'running' || sessionStatus === 'paused' ? accepted : null}
+        answer={answer}
+        onRetryAnswer={() => accepted && writeAnswer(accepted)}
         notNow={notNow}
         saveFailing={saveFailing}
         logFailing={sessionNow.logFailing}
@@ -707,7 +749,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           session.answer(intervention.id, 'notNow')
           setNotNow(intervention.kind)
         }}
-        onCloseAccepted={() => setAccepted(null)}
+        onCloseAccepted={closeAccepted}
         undoButtonRef={undoButtonRef}
         onUndoEnd={undoEnd}
       />

@@ -6,7 +6,7 @@ import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
 import { AcceptedOfferCard, OfferCard } from './OfferCard.tsx'
-import { notNowText, offerAsk } from './offerText.ts'
+import { notNowText, offerAsk, type BuddyAnswer } from './offerText.ts'
 
 // A screen reader notices new words in a live region only after it has seen the region empty.
 export const ANNOUNCE_DELAY_MS = 100
@@ -36,6 +36,8 @@ interface BuddyPanelProps {
   offer: SessionOffer | null
   canUndoEnd: boolean // after End session, until the end is final
   accepted: { kind: InterventionKind; at: EpochMs } | null // after Yes, until the next offer or Close
+  answer: BuddyAnswer | null // the buddy's answer to the accepted offer; null for a quiz for now
+  onRetryAnswer: () => void
   notNow: InterventionKind | null // after Not now, until the next offer or a change of session
   saveFailing: boolean
   logFailing: boolean
@@ -66,6 +68,8 @@ export function BuddyPanel({
   offer,
   canUndoEnd,
   accepted,
+  answer,
+  onRetryAnswer,
   notNow,
   saveFailing,
   logFailing,
@@ -139,7 +143,9 @@ export function BuddyPanel({
         <AcceptedOfferCard
           kind={accepted.kind}
           at={accepted.at}
+          answer={answer}
           cardRef={acceptedRef}
+          onRetry={onRetryAnswer}
           onClose={() => answerThen(onCloseAccepted, () => messagesHeadingRef.current)}
         />
       )

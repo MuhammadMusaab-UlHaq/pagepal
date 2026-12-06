@@ -1,5 +1,14 @@
 // Calls to the PagePal server on this laptop. Every failure is thrown as an ApiError.
-import type { DocSummary, EpochMs, NewDoc, OpenSession, ReadingPosition, SessionEvent, StudyDoc } from './types.ts'
+import type {
+  DocSummary,
+  EpochMs,
+  NewDoc,
+  OpenSession,
+  QuizQuestion,
+  ReadingPosition,
+  SessionEvent,
+  StudyDoc,
+} from './types.ts'
 
 export const UNREACHABLE_MESSAGE = "PagePal on this laptop isn't responding. Check that it's still running, then try again."
 
@@ -164,6 +173,39 @@ export async function getOpenStudySession(): Promise<OpenSession | null> {
 export async function sendSessionEvents(sessionId: string, events: SessionEvent[], keepalive: boolean): Promise<void> {
   const path = `/api/sessions/${encodeURIComponent(sessionId)}/events`
   await call(path, { method: 'POST', body: { events }, keepalive })
+}
+
+/** What the buddy is asked about: paragraphs of a doc, by ID. The server reads their text itself. */
+export interface BuddyAsk {
+  docId: string
+  paragraphIds: string[]
+}
+
+/**
+ * The buddy's recap of these paragraphs. Each buddy call can take a few seconds while Groq writes; aborting
+ * `signal` (or signing out) stops it, and then it rejects like an unreachable server, so check `signal.aborted`.
+ */
+export async function getRecap(ask: BuddyAsk, signal: AbortSignal): Promise<string> {
+  return (await askBuddy<{ text: string }>('recap', ask, signal)).text
+}
+
+/** A simpler explanation of one paragraph. */
+export async function getExplanation(ask: BuddyAsk, signal: AbortSignal): Promise<string> {
+  return (await askBuddy<{ text: string }>('explain', ask, signal)).text
+}
+
+/** 1 or 2 questions on these paragraphs, already checked by the server. */
+export async function getQuiz(ask: BuddyAsk, signal: AbortSignal): Promise<QuizQuestion[]> {
+  return (await askBuddy<{ questions: QuizQuestion[] }>('quiz', ask, signal)).questions
+}
+
+/** The buddy's answer to a question about these paragraphs. */
+export async function askAboutText(ask: BuddyAsk, question: string, signal: AbortSignal): Promise<string> {
+  return (await askBuddy<{ text: string }>('chat', { ...ask, question }, signal)).text
+}
+
+function askBuddy<T>(route: string, body: BuddyAsk & { question?: string }, signal: AbortSignal): Promise<T> {
+  return callJson<T>(`/api/buddy/${route}`, { method: 'POST', body, signal: AbortSignal.any([signal, accountSignal()]) })
 }
 
 export function thumbnailUrl(id: string): string {

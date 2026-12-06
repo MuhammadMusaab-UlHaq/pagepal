@@ -1,17 +1,11 @@
 // The quiz's shape: what Groq is asked to return, and the check its answer must pass before the browser sees it.
 // Groq's strict JSON-schema mode guarantees the field names and types, but not the counts, so those are checked here.
+import type { QuizQuestion } from '../src/types.ts'
 import { LlmError } from './llm.ts'
 
 export const MAX_QUIZ_QUESTIONS = 2
 export const QUIZ_OPTION_COUNT = 3
 const MAX_QUIZ_TEXT_CHARS = 300 // a question or an option; anything longer isn't a short quiz
-
-/** One multiple-choice question. `answer` is the index of the right option. */
-export interface QuizQuestion {
-  question: string
-  options: string[]
-  answer: number
-}
 
 // Strict mode: every property required and no extras. Groq's docs don't promise minItems/maxItems,
 // so the counts are left to readQuiz.

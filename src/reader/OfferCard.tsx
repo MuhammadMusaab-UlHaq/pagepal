@@ -1,7 +1,7 @@
 import type { RefObject } from 'react'
 import type { SessionOffer } from '../attention/session.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
-import { AFTER_YES, offerAsk, offerTime, PLACEHOLDERS } from './offerText.ts'
+import { AFTER_YES, offerAsk, offerTime, QUIZ_PLACEHOLDER, writingText, type BuddyAnswer } from './offerText.ts'
 
 interface OfferProps {
   offer: SessionOffer
@@ -44,12 +44,14 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
 interface AcceptedProps {
   kind: InterventionKind
   at: EpochMs // when the offer was made
+  answer: BuddyAnswer | null // null for a quiz, until the quiz card is built
   cardRef: RefObject<HTMLElement | null>
+  onRetry: () => void
   onClose: () => void
 }
 
-/** After Yes: what the buddy did, and where its answer will go. */
-export function AcceptedOfferCard({ kind, at, cardRef, onClose }: AcceptedProps) {
+/** After Yes: what the buddy did, then its answer as Groq writes it. */
+export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onClose }: AcceptedProps) {
   const done = AFTER_YES[kind]
   return (
     <section ref={cardRef} className="offer-card" aria-labelledby="offer-label" tabIndex={-1}>
@@ -57,12 +59,27 @@ export function AcceptedOfferCard({ kind, at, cardRef, onClose }: AcceptedProps)
         Your buddy · {offerTime(at)}
       </h3>
       {done && <p>{done}</p>}
-      <p className="offer-placeholder">
-        <strong>Placeholder:</strong> {PLACEHOLDERS[kind]}
-      </p>
-      <button type="button" onClick={onClose}>
-        Close
-      </button>
+      {/* Polite, so the answer is read out when it arrives without cutting off what's being read */}
+      <div aria-live="polite" aria-busy={answer?.status === 'writing'}>
+        {answer?.status === 'writing' && <p className="buddy-writing">{writingText(kind)}</p>}
+        {answer?.status === 'done' && <p className="buddy-answer">{answer.text}</p>}
+        {answer?.status === 'failed' && <p className="notice">{answer.trouble.text}</p>}
+      </div>
+      {answer === null && (
+        <p className="offer-placeholder">
+          <strong>Placeholder:</strong> {QUIZ_PLACEHOLDER}
+        </p>
+      )}
+      <div className="offer-actions">
+        {answer?.status === 'failed' && answer.trouble.canRetry && (
+          <button type="button" onClick={onRetry}>
+            Try again
+          </button>
+        )}
+        <button type="button" onClick={onClose}>
+          {answer?.status === 'done' ? 'Got it' : 'Close'}
+        </button>
+      </div>
     </section>
   )
 }

@@ -106,6 +106,13 @@ export interface Intervention {
 /** 'expired': no answer before it was replaced or the session ended. */
 export type InterventionResponse = 'accepted' | 'notNow' | 'expired'
 
+/** One question of the buddy's quiz, as the server sends it: 3 options, `answer` is the index of the right one. */
+export interface QuizQuestion {
+  question: string
+  options: string[]
+  answer: number
+}
+
 /**
  * Session log, read by the session summary and the study export. Phase 2 saves it (events only) to the
  * PagePal server on this laptop, so a reload doesn't lose it.

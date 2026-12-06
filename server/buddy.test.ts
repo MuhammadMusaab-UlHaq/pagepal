@@ -2,14 +2,13 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_CHAT_QUESTION_CHARS, MAX_INTERVENTION_PARAGRAPHS } from '../src/limits.ts'
-import type { DocSummary, NewDoc, Paragraph } from '../src/types.ts'
+import type { DocSummary, NewDoc, Paragraph, QuizQuestion } from '../src/types.ts'
 import { createApp } from './app.ts'
 import { pickParagraphs } from './buddy.ts'
 import { openDatabase } from './db.ts'
 import { LlmError } from './llm.ts'
 import type { Llm, LlmFailure, LlmRequest } from './llm.ts'
 import { QUIZ_SCHEMA } from './quiz.ts'
-import type { QuizQuestion } from './quiz.ts'
 
 const PDF_BYTES = Buffer.from('%PDF-1.4\n% Stands in for a real PDF.\n%%EOF\n')
 

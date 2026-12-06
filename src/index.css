@@ -1026,6 +1026,16 @@ dialog .camera-live {
   }
 }
 
+/* The buddy's own words: roomy lines for easy reading, and the writing line quiet, with no spinner or movement */
+.buddy-answer {
+  line-height: 1.6;
+}
+
+.buddy-writing {
+  color: var(--muted);
+  font-style: italic;
+}
+
 /* Marked as a stand-in, so nobody in the study takes it for the buddy's answer */
 .offer-placeholder {
   padding: 0.75rem 1rem;
