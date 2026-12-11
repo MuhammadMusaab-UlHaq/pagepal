@@ -1,59 +1,82 @@
-// Browser only: the camera, through WebGazer's face tracker. Each frame becomes a head pose, and a headPose Signal
-// goes to the context layer when the pose changes. Once the camera check has calibrated it, each frame's gaze
-// is matched to a paragraph too, and a gaze Signal goes out when that changes. Frames go only to the face
-// tracker, which runs in this browser. Nothing is recorded, saved or sent: the calibration samples stay in
-// WebGazer's memory until resetGaze() or the page closes.
-import type { WebGazer } from 'webgazer/dist/webgazer.commonjs2.js'
+// Browser only: webcam head pose and paragraph-level gaze using RealEye WebcamETLight
+// matched 1:1 to RealEye's live demo defaults (native HD capture, 40x20 eye crops, 17-point 1-sample
+// calibration with 9x spatial augmentation, local /mediapipe assets) plus light One Euro smoothing and
+// windowed paragraph voting. Video frames stay in memory only while calibrating and are never saved or sent.
+import type {
+  CalibrationSample,
+  FaceLandmarkerResult,
+  WebcamETLight,
+} from '@realeye-io/webcam-eyetracker-light-open'
 import type { Signal } from '../types.ts'
+import { BlinkGuard } from './blinkGuard.ts'
 import { CHECK_SPOTS, GazeTracker, gazeErrorPx, type LocatedGaze, type Point } from './gaze.ts'
-import { HeadPoseTracker, type HeadPose } from './headPose.ts'
-import { GAZE_CHECK_S, GAZE_SAMPLE_GAP_MS, GAZE_SAMPLES_PER_DOT } from './thresholds.ts'
+import { publishGazeDiag, type GazeSkipReason } from './gazeDiag.ts'
+import { HeadPoseTracker, type HeadPose, type Landmark } from './headPose.ts'
+import { OneEuroFilter2D } from './oneEuro.ts'
+import {
+  GAZE_BLINK_MAX_SCORE,
+  GAZE_CHECK_S,
+  GAZE_ONE_EURO_BETA,
+  GAZE_ONE_EURO_BETA_Y,
+  GAZE_ONE_EURO_MIN_CUTOFF_HZ,
+  GAZE_ONE_EURO_MIN_CUTOFF_Y_HZ,
+  GAZE_POST_BLINK_HOLD_MS,
+  GAZE_SAMPLE_GAP_MS,
+  GAZE_SAMPLES_PER_DOT,
+} from './thresholds.ts'
 
 export type CameraStatus = 'starting' | 'on' | 'stopping' | 'off' | 'blocked' | 'failed'
 
 export interface CameraCheckState {
-  pose: HeadPose | null // null until a pose has held
+  pose: HeadPose | null
   baselineSet: boolean
 }
 
-const VIDEO_ELEMENT_ID = 'webgazerVideoFeed' // WebGazer's own hidden video, which holds the camera's stream
-// WebGazer's end() can't stop a frame already being read, and its next begin() would let that frame's loop carry
-// on beside the new one. A frame takes well under this, even on a slow laptop.
 const RESTART_GAP_MS = 500
-// With the tab showing, frames come many times a second. None for this long means WebGazer's loop has died,
-// which it does without a word if its face tracker fails (for example when the graphics card resets).
 const NO_FRAMES_LIMIT_MS = 5000
 const WATCHDOG_INTERVAL_MS = 1000
-// A calibration dot gives up after this long without enough frames with a face, so the student can try again.
-const DOT_TIMEOUT_MS = 3000
-// The eyes take a moment to reach an accuracy-check dot after it appears, and WebGazer's Kalman filter
-// overshoots a long jump for about 25 frames before its predictions settle there.
-const GAZE_LAND_MS = 800
+const DOT_TIMEOUT_MS = 3500
+// Wait long enough for the eyes to finish jumping to each new accuracy-check dot before measuring.
+const GAZE_LAND_MS = 750
 
-let loading: Promise<WebGazer> | null = null
-let lastRun: Promise<void> = Promise.resolve() // there is one WebGazer per page, so each start waits for the last to stop
-let stream: MediaStream | null = null // while the camera is on
-let poseTracker: HeadPoseTracker | null = null // while the camera is on
+let loading: Promise<WebcamETLight> | null = null
+let activeTracker: WebcamETLight | null = null
+let lastRun: Promise<void> = Promise.resolve()
+let stream: MediaStream | null = null
+let poseTracker: HeadPoseTracker | null = null
 let checkState: CameraCheckState = { pose: null, baselineSet: false }
 let onCheckChange: ((state: CameraCheckState) => void) | null = null
-let holdingPoses = false // from Check camera until the check shows, so no pose slips in between
-let loaded: WebGazer | null = null
-let gazeOn = false // calibrated and accurate enough to use; kept while the page is open, as WebGazer's samples are
-let gazeTracker: GazeTracker | null = null // while the camera is on
-let dot: { point: Point; left: number; nextAt: number; finish: (recorded: boolean) => void } | null = null
-let measuring: Point[] | null = null // gaze predictions for the accuracy check, while it collects them
-let calibrationRun = 0 // goes up with each resetGaze(), so an accuracy check still running ends with nothing
+let holdingPoses = false
+let gazeOn = false
+let gazeTracker: GazeTracker | null = null
+let dot: {
+  point: Point
+  left: number
+  nextAt: number
+  samples: CalibrationSample[]
+  finish: (recorded: boolean) => void
+} | null = null
+let measuring: Point[] | null = null
+let cancelMeasure: (() => void) | null = null
+let fitting = false
+let calibrationRun = 0
+let calibrationSamples: CalibrationSample[] = []
+const blinkGuard = new BlinkGuard({
+  blinkThreshold: GAZE_BLINK_MAX_SCORE,
+  postBlinkHoldMs: GAZE_POST_BLINK_HOLD_MS,
+})
+const smoother = new OneEuroFilter2D({
+  minCutoff: GAZE_ONE_EURO_MIN_CUTOFF_HZ,
+  minCutoffY: GAZE_ONE_EURO_MIN_CUTOFF_Y_HZ,
+  beta: GAZE_ONE_EURO_BETA,
+  betaY: GAZE_ONE_EURO_BETA_Y,
+  medianWindow: 3,
+})
 
-/**
- * Turns the camera on. `onStatus` hears 'starting', then 'on', 'blocked' or 'failed' ('failed' also when the
- * camera stops by itself, for example when it's unplugged), and `onSignal` hears each head pose that holds.
- * Aborting `signal` stops everything: `onStatus` hears 'stopping', then 'off' once the camera's light is off,
- * and nothing else.
- */
 export function startCamera(
   onSignal: (signal: Signal) => void,
   onStatus: (status: CameraStatus) => void,
-  locate: (clientX: number, clientY: number) => string | null, // the paragraph under a point in the window
+  locate: (clientX: number, clientY: number) => string | null,
   signal: AbortSignal,
 ): void {
   onStatus('starting')
@@ -70,28 +93,22 @@ export function startCamera(
   })
 }
 
-/** The student wants to set their reading posture again in the camera check. */
 export function restartPoseBaseline(): void {
   poseTracker?.restartBaseline()
   setCheckState({ pose: checkState.pose, baselineSet: false })
 }
 
-/** The context layer has forgotten what the camera told it (after the laptop slept), so the next pose and gaze are sent. */
 export function forgetPose(): void {
   poseTracker?.forgetPose()
   gazeTracker?.reset()
+  smoother.reset()
+  blinkGuard.reset()
 }
 
-/** Check camera was pressed: no pose goes to the context layer until the check closes. */
 export function holdPoses(): void {
   holdingPoses = true
 }
 
-/**
- * For the camera check dialog, and nothing else: the reader and the buddy only get states from the context layer.
- * Shows the camera's stream in `video` and reports live pose + baseline state (holding Signals back from the
- * context layer while the student frames and tests the camera), until the returned function is called.
- */
 export function showCameraCheck(video: HTMLVideoElement, onChange: (state: CameraCheckState) => void): () => void {
   video.srcObject = stream
   onCheckChange = onChange
@@ -103,34 +120,38 @@ export function showCameraCheck(video: HTMLVideoElement, onChange: (state: Camer
       holdingPoses = false
       poseTracker?.forgetPose()
       gazeTracker?.reset()
+      smoother.reset()
+      blinkGuard.reset()
     }
   }
 }
 
-/** Whether gaze goes to the context layer: only once calibrated and accurate enough. */
 export function setGazeOn(on: boolean): void {
   gazeOn = on
   gazeTracker?.reset()
+  smoother.reset()
+  blinkGuard.reset()
 }
 
-/**
- * Forgets every calibration sample, so gaze is off until calibrated again, and ends a dot or accuracy check still
- * running. Not WebGazer's clearData(), which also clears what it keeps in the browser's storage (nothing, since
- * saving is off, but it opens the storage).
- */
 export function resetGaze(): void {
   setGazeOn(false)
-  dot?.finish(false) // else its next samples would go into the new calibration, at the old dot's place
-  measuring = null
+  dot?.finish(false)
+  cancelMeasure?.()
   calibrationRun += 1
-  for (const regression of loaded?.getRegression() ?? []) regression.init()
+  calibrationSamples = []
+  activeTracker?.reset()
+  smoother.reset()
+  blinkGuard.reset()
+  publishGazeDiag({
+    rawPrediction: null,
+    prediction: null,
+    skipReason: 'notCalibrated',
+    errorPx: null,
+    sampleCount: 0,
+    currentParagraphId: null,
+  })
 }
 
-/**
- * For the camera check's calibration only. The student is looking at `point` (client pixels): it becomes
- * GAZE_SAMPLES_PER_DOT calibration samples, from frames with a face, GAZE_SAMPLE_GAP_MS apart. Resolves true
- * once they're taken, or false if the face wasn't found in time or the camera stopped.
- */
 export function recordDot(point: Point): Promise<boolean> {
   dot?.finish(false)
   if (!stream) return Promise.resolve(false)
@@ -141,42 +162,104 @@ export function recordDot(point: Point): Promise<boolean> {
       if (dot === request) dot = null
       resolve(recorded)
     }
-    const request = { point, left: GAZE_SAMPLES_PER_DOT, nextAt: Date.now() + GAZE_SAMPLE_GAP_MS, finish }
+    const request = {
+      point,
+      left: GAZE_SAMPLES_PER_DOT,
+      nextAt: Date.now(),
+      samples: [] as CalibrationSample[],
+      finish,
+    }
     dot = request
   })
 }
 
-/**
- * For the camera check's accuracy check only. Calls `onDot` with each of CHECK_SPOTS in turn, for the dialog to
- * show, and resolves with how far off the gaze was in pixels (see gazeErrorPx). Null if there was too little to
- * tell, or the camera stopped or the calibration was reset on the way.
- */
 export async function checkGazeAccuracy(onDot: (index: number) => void): Promise<number | null> {
-  const run = calibrationRun
+  const runId = calibrationRun
+  const tracker = activeTracker
+  if (!tracker || calibrationSamples.length === 0) return null
+
+  // Yield briefly so CameraDialog can paint "Setting up your eye model…" before synchronous ridge training runs.
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  if (runId !== calibrationRun || !stream) return null
+
+  const sampleCount = calibrationSamples.length
+  const samplesToFit = calibrationSamples
+  // Release calibration ImageData frames immediately once handed to calibrate() so no images stay in memory.
+  calibrationSamples = []
+  fitting = true
+  let calibrated = false
+  try {
+    calibrated = calibrateSkippingMissingFaces(tracker, samplesToFit)
+  } catch (error) {
+    console.error(error)
+    calibrated = false
+  } finally {
+    fitting = false
+  }
+  if (!calibrated || runId !== calibrationRun || !stream) return null
+
+  smoother.reset()
+  blinkGuard.reset()
+
   const checks: { target: Point; predictions: Point[] }[] = []
   for (const [index, spot] of CHECK_SPOTS.entries()) {
-    if (run !== calibrationRun || !stream) return null
+    if (runId !== calibrationRun || !stream) return null
     onDot(index)
     const target = { x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }
-    checks.push({ target, predictions: await measureGaze() })
+    checks.push({ target, predictions: await measureGaze(GAZE_CHECK_S * 1000) })
   }
-  if (run !== calibrationRun || !stream) return null
-  return gazeErrorPx(checks)
+  if (runId !== calibrationRun || !stream) return null
+  const errorPx = gazeErrorPx(checks)
+  publishGazeDiag({ errorPx, sampleCount })
+  return errorPx
 }
 
-/**
- * The student is looking at a dot that has just appeared: resolves with the gaze predictions from GAZE_CHECK_S,
- * after GAZE_LAND_MS for the eyes to get there.
- */
-function measureGaze(): Promise<Point[]> {
+/** Retries RealEye calibration dropping any individual frame whose face re-detection missed. */
+function calibrateSkippingMissingFaces(tracker: WebcamETLight, samples: CalibrationSample[]): boolean {
+  let remaining = samples
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (remaining.length < 5) return false
+    try {
+      tracker.calibrate(remaining)
+      return true
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : ''
+      const match = msg.match(/indices\s+([\d,\s]+)/i)
+      if (!match) throw error
+      const bad = new Set(
+        match[1]!
+          .split(',')
+          .map((item) => Number(item.trim()))
+          .filter(Number.isFinite),
+      )
+      if (bad.size === 0) throw error
+      remaining = remaining.filter((_, i) => !bad.has(i))
+    }
+  }
+  return false
+}
+
+function measureGaze(durationMs: number): Promise<Point[]> {
+  cancelMeasure?.()
   return new Promise((resolve) => {
-    setTimeout(() => {
-      const predictions: Point[] = []
+    const predictions: Point[] = []
+    let measureTimer: ReturnType<typeof setTimeout> | null = null
+    let settled = false
+    const done = (result: Point[]) => {
+      if (settled) return
+      settled = true
+      clearTimeout(landTimer)
+      if (measureTimer !== null) clearTimeout(measureTimer)
+      if (measuring === predictions) measuring = null
+      if (cancelMeasure === cancel) cancelMeasure = null
+      resolve(result)
+    }
+    const cancel = () => done([])
+    cancelMeasure = cancel
+    const landTimer = setTimeout(() => {
+      if (settled) return
       measuring = predictions
-      setTimeout(() => {
-        if (measuring === predictions) measuring = null
-        resolve(predictions)
-      }, GAZE_CHECK_S * 1000)
+      measureTimer = setTimeout(() => done(predictions), durationMs)
     }, GAZE_LAND_MS)
   })
 }
@@ -188,14 +271,80 @@ async function run(
   signal: AbortSignal,
 ): Promise<void> {
   if (signal.aborted) return
-  const webgazer = await loadWebGazer()
-  if (signal.aborted) return
+  const trackerPromise = loadTracker()
+  let media: MediaStream
+  try {
+    // Request full HD/720p webcam resolution (matching RealEye's demo) so 40x20 eye crops stay sharp.
+    media = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: { min: 320, ideal: 1280, max: 1920 },
+        height: { min: 240, ideal: 720, max: 1080 },
+        frameRate: { min: 15, ideal: 30 },
+        facingMode: 'user',
+      },
+      audio: false,
+    })
+  } catch (error) {
+    if (signal.aborted) return
+    if (error instanceof DOMException && error.name === 'NotAllowedError') onStatus('blocked')
+    else {
+      console.error(error)
+      onStatus('failed')
+    }
+    return
+  }
 
-  const tracker = new HeadPoseTracker()
+  let et: WebcamETLight
+  try {
+    et = await trackerPromise
+  } catch (error) {
+    stopTracks(media)
+    if (!signal.aborted) {
+      console.error(error)
+      onStatus('failed')
+    }
+    return
+  }
+  if (signal.aborted) {
+    stopTracks(media)
+    return
+  }
+
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.autoplay = true
+  video.srcObject = media
+  try {
+    await video.play()
+  } catch (error) {
+    stopTracks(media)
+    if (!signal.aborted) {
+      console.error(error)
+      onStatus('failed')
+    }
+    return
+  }
+  if (signal.aborted) {
+    stopTracks(media)
+    video.srcObject = null
+    return
+  }
+
+  const frameCanvas = document.createElement('canvas')
+  const frameCtx = frameCanvas.getContext('2d', { willReadFrequently: true })
+  if (!frameCtx) {
+    stopTracks(media)
+    video.srcObject = null
+    if (!signal.aborted) onStatus('failed')
+    return
+  }
+
+  const headTracker = new HeadPoseTracker()
   const gaze = new GazeTracker()
   const listeners = new AbortController()
-  // Settles when the camera should stop: turned off, or it stopped working (`failed`).
   let failed = false
+  let rafId = 0
   let stop = () => {}
   const stopped = new Promise<void>((resolve) => (stop = resolve))
   const fail = () => {
@@ -203,123 +352,181 @@ async function run(
     stop()
   }
   signal.addEventListener('abort', () => stop(), { once: true, signal: listeners.signal })
-  // A hidden tab gets no frames and the context layer forgets the pose, so the next pose and gaze are sent even
-  // if they're the same.
   document.addEventListener(
     'visibilitychange',
     () => {
       if (document.visibilityState !== 'hidden') return
-      tracker.forgetPose()
+      headTracker.forgetPose()
       gaze.reset()
+      smoother.reset()
+      blinkGuard.reset()
     },
     { signal: listeners.signal },
   )
+
+  const tracks = media.getTracks()
+  if (tracks.length === 0 || tracks.some((track) => track.readyState === 'ended')) fail()
+  for (const track of tracks) track.addEventListener('ended', fail, { once: true, signal: listeners.signal })
+
+  if (!failed && !signal.aborted) {
+    stream = media
+    activeTracker = et
+    poseTracker = headTracker
+    gazeTracker = gaze
+    onStatus('on')
+  }
+
   let lastFrameAt = Date.now()
-  webgazer.setGazeListener((prediction) => {
+  let lastVideoTime = -1
+  let fpsWindowAt = lastFrameAt
+  let fpsFrames = 0
+  let currentFps = 0
+
+  const step = () => {
     if (signal.aborted || failed) return
+    rafId = requestAnimationFrame(step)
+    if (document.visibilityState === 'hidden' || fitting) return
+    if (video.readyState < 2 || video.videoWidth === 0 || video.currentTime === lastVideoTime) return
+    lastVideoTime = video.currentTime
     const now = Date.now()
     lastFrameAt = now
-    // An error here would end WebGazer's loop without a word, with the camera still on.
+    fpsFrames += 1
+    if (now - fpsWindowAt >= 1000) {
+      currentFps = Math.round((fpsFrames * 1000) / (now - fpsWindowAt))
+      fpsFrames = 0
+      fpsWindowAt = now
+    }
+
     try {
-      const faceTracker = webgazer.getTracker()
-      const points = faceTracker.getPositions()
-      // WebGazer keeps the last face's landmarks after the face has gone, so they're cleared once read: null
-      // next time means that frame had no face.
-      faceTracker.positionsArray = null
-      // A frame that finishes after the tab hides would set a pose the context layer never hears about.
-      if (document.visibilityState === 'hidden') return
-      if (points && dot && now >= dot.nextAt) {
-        // This frame's eyes, which WebGazer has just measured, belong with the dot.
-        webgazer.recordScreenPosition(dot.point.x, dot.point.y, 'click')
-        dot.left -= 1
-        dot.nextAt = now + GAZE_SAMPLE_GAP_MS
-        if (dot.left === 0) dot.finish(true)
+      const capW = video.videoWidth
+      const capH = video.videoHeight
+      if (frameCanvas.width !== capW || frameCanvas.height !== capH) {
+        frameCanvas.width = capW
+        frameCanvas.height = capH
       }
-      if (prediction) measuring?.push({ x: prediction.x, y: prediction.y })
-      const held = tracker.frame(now, points)
-      setCheckState({ pose: held ? held.pose : checkState.pose, baselineSet: tracker.hasBaseline })
-      if (onCheckChange !== null || holdingPoses) return
-      if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
-      if (!gazeOn) return
-      const gazeSignal = gaze.frame(now, prediction ? locateGaze(prediction, locate) : null)
-      if (gazeSignal) onSignal(gazeSignal)
+      frameCtx.drawImage(video, 0, 0, capW, capH)
+      const imageData = frameCtx.getImageData(0, 0, capW, capH)
+
+      // One shared native-resolution FaceLandmarker pass feeds both head pose and RealEye gaze.
+      const detection = et.detectFace(imageData) as FaceLandmarkerResult | null
+      const allLandmarks = detection?.allLandmarks
+      const points = allLandmarks && allLandmarks.length >= 468 ? scaleLandmarks(allLandmarks, capW, capH) : null
+
+      let rawPx: Point | null = null
+      let pred: Point | null = null
+      let skipReason: GazeSkipReason = detection ? 'ok' : 'noFace'
+
+      if (detection && allLandmarks && allLandmarks.length >= 478) {
+        const blinkScore = Math.max(
+          detection.blendshapes?.eyeBlinkLeft ?? 0,
+          detection.blendshapes?.eyeBlinkRight ?? 0,
+        )
+        const gate = blinkGuard.check(now, { blinkScore, headSteady: true })
+
+        if (gate !== 'ok') {
+          smoother.clearWindow()
+          skipReason = gate
+        } else {
+          if (dot && now >= dot.nextAt) {
+            dot.samples.push({
+              image: imageData,
+              gazeX: dot.point.x,
+              gazeY: dot.point.y,
+            })
+            dot.left -= 1
+            dot.nextAt = now + GAZE_SAMPLE_GAP_MS
+            if (dot.left === 0) {
+              calibrationSamples.push(...dot.samples)
+              dot.finish(true)
+            }
+          }
+
+          if (!et.isCalibrated()) {
+            skipReason = 'notCalibrated'
+          } else {
+            const vw = Math.max(1, window.innerWidth)
+            const vh = Math.max(1, window.innerHeight)
+            const raw = et.predictWithDetection(imageData, detection)
+            if (Number.isFinite(raw.x) && Number.isFinite(raw.y)) {
+              const clampedX = Math.max(-0.1, Math.min(1.1, raw.x / vw))
+              const clampedY = Math.max(-0.1, Math.min(1.1, raw.y / vh))
+              rawPx = { x: clampedX * vw, y: clampedY * vh }
+              const smoothNorm = smoother.filter(now, clampedX, clampedY)
+              pred = { x: smoothNorm.x * vw, y: smoothNorm.y * vh }
+            }
+          }
+        }
+      } else {
+        blinkGuard.reset()
+        smoother.reset()
+      }
+
+      if (pred) measuring?.push(pred)
+
+      const held = headTracker.frame(now, points)
+      setCheckState({ pose: held ? held.pose : checkState.pose, baselineSet: headTracker.hasBaseline })
+      if (onCheckChange === null && !holdingPoses) {
+        if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
+        // Transient blink skips shouldn't vote as off-screen or break a 3 s reread settle timer.
+        if (gazeOn && (pred !== null || skipReason === 'noFace')) {
+          const gazeSignal = gaze.frame(now, pred ? locateGaze(pred, locate) : null)
+          if (gazeSignal) onSignal(gazeSignal)
+        }
+      }
+
+      publishGazeDiag({
+        rawPrediction: rawPx,
+        prediction: pred,
+        skipReason,
+        fps: currentFps,
+        currentParagraphId: gazeOn ? gaze.currentParagraphId : null,
+      })
     } catch (error) {
       console.error(error)
       fail()
     }
-  })
-
-  try {
-    await webgazer.begin()
-    // begin() adds them to learn gaze from clicks and mouse moves. Off: while reading, the eyes don't follow the
-    // mouse, and learning from it would make the measured accuracy untrue.
-    webgazer.removeMouseEventListeners()
-  } catch (error) {
-    listeners.abort()
-    stopWebGazer(webgazer)
-    if (signal.aborted) return
-    if (error instanceof DOMException && error.name === 'NotAllowedError') {
-      onStatus('blocked')
-    } else {
-      console.error(error)
-      onStatus('failed')
-    }
-    return
   }
+  rafId = requestAnimationFrame(step)
 
-  const video = document.getElementById(VIDEO_ELEMENT_ID)
-  const opened = video instanceof HTMLVideoElement && video.srcObject instanceof MediaStream ? video.srcObject : null
-  const tracks = opened?.getTracks() ?? []
-  // A track can end before this is reached, and then fires no 'ended'.
-  if (tracks.length === 0 || tracks.some((track) => track.readyState === 'ended')) fail()
-  for (const track of tracks) track.addEventListener('ended', fail, { once: true, signal: listeners.signal })
-  if (!failed && !signal.aborted) {
-    stream = opened
-    poseTracker = tracker
-    gazeTracker = gaze
-    onStatus('on')
-  }
   let lastWatchAt = Date.now()
   const watchdog = setInterval(() => {
     const now = Date.now()
-    // A hidden tab gets no frames. A late tick means the laptop slept or the page was frozen, and frames take a
-    // moment to come back.
     const late = now - lastWatchAt > 2 * WATCHDOG_INTERVAL_MS
     lastWatchAt = now
-    if (document.visibilityState === 'hidden' || late) lastFrameAt = now
+    if (document.visibilityState === 'hidden' || late || fitting) lastFrameAt = now
     else if (now - lastFrameAt > NO_FRAMES_LIMIT_MS) fail()
   }, WATCHDOG_INTERVAL_MS)
+
   await stopped
+  cancelAnimationFrame(rafId)
   clearInterval(watchdog)
   poseTracker = null
   gazeTracker = null
   listeners.abort()
-  stopWebGazer(webgazer)
-  if (failed && !signal.aborted) onStatus('failed')
-}
-
-/** WebGazer's end() leaves the camera on, so the stream's tracks are taken from its video first, then stopped. */
-function stopWebGazer(webgazer: WebGazer): void {
-  webgazer.clearGazeListener()
-  webgazer.removeMouseEventListeners() // begin() adds them early, and may fail before they're removed after it
-  const video = document.getElementById(VIDEO_ELEMENT_ID)
-  // Without its video, begin() failed before adding anything to the page, and end() would throw.
-  if (video instanceof HTMLVideoElement) {
-    const tracks = video.srcObject instanceof MediaStream ? video.srcObject.getTracks() : []
-    try {
-      webgazer.end()
-    } finally {
-      for (const track of tracks) track.stop()
-    }
-  }
+  stopTracks(media)
+  video.srcObject = null
   stream = null
   holdingPoses = false
   dot?.finish(false)
-  measuring = null
+  cancelMeasure?.()
+  smoother.reset()
+  blinkGuard.reset()
   setCheckState({ pose: null, baselineSet: false })
+  if (failed && !signal.aborted) onStatus('failed')
 }
 
-/** The paragraph under a gaze prediction; none off the window, where WebGazer's guesses often land. */
+function scaleLandmarks(
+  normalized: readonly { x: number; y: number; z: number }[],
+  width: number,
+  height: number,
+): Landmark[] {
+  return normalized.map((lm) => [lm.x * width, lm.y * height, lm.z * width])
+}
+
+function stopTracks(media: MediaStream): void {
+  for (const track of media.getTracks()) track.stop()
+}
+
 function locateGaze(
   prediction: Point,
   locate: (clientX: number, clientY: number) => string | null,
@@ -335,25 +542,31 @@ function setCheckState(next: CameraCheckState): void {
   onCheckChange?.(checkState)
 }
 
-/** WebGazer is its own chunk, loaded the first time the camera starts. */
-function loadWebGazer(): Promise<WebGazer> {
-  // The prebuilt bundle, not WebGazer's own modules: in those, MediaPipe's face mesh script puts FaceMesh on a
-  // global instead of exporting it, so under Vite the face tracker gets undefined.
-  loading ??= import('webgazer/dist/webgazer.commonjs2.js').then(
-    (bundle) => {
-      const webgazer = bundle.default?.webgazer ?? bundle.webgazer
-      if (!webgazer) throw new Error('WebGazer not found in its bundle')
-      webgazer.params.faceMeshSolutionPath = '/mediapipe/face_mesh' // from the PagePal server, so no request leaves the laptop
-      webgazer.saveDataAcrossSessions(false) // otherwise it keeps eye images from every click in the browser's storage
-      webgazer.showVideoPreview(false)
-      webgazer.showPredictionPoints(false)
-      loaded = webgazer
-      return webgazer
-    },
-    (error: unknown) => {
-      loading = null // so the next start tries again
+function loadTracker(): Promise<WebcamETLight> {
+  loading ??= import('@realeye-io/webcam-eyetracker-light-open')
+    .then(async ({ WebcamETLight }) => {
+      // Match RealEye's demo defaults (40x20 eye crops, 1,653 features, ridgeLambda 1e-5) using local assets.
+      const common = {
+        modelPath: '/mediapipe/models/face_landmarker.task',
+        wasmPath: '/mediapipe/wasm',
+        faceDetectorMode: 'landmarker' as const,
+        useLandmarks: true,
+        runningMode: 'VIDEO' as const,
+      }
+      const gpuTracker = new WebcamETLight({ ...common, delegate: 'GPU' })
+      try {
+        await gpuTracker.initialize()
+        return gpuTracker
+      } catch {
+        gpuTracker.dispose()
+        const cpuTracker = new WebcamETLight({ ...common, delegate: 'CPU' })
+        await cpuTracker.initialize()
+        return cpuTracker
+      }
+    })
+    .catch((error: unknown) => {
+      loading = null
       throw error
-    },
-  )
+    })
   return loading
 }

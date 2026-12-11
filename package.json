@@ -15,11 +15,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "^0.10.18",
+    "@realeye-io/webcam-eyetracker-light-open": "^1.1.0",
     "express": "^5.3.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "webgazer": "^3.5.3"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

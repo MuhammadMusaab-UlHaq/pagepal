@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Signal } from '../types.ts'
-import { CALIBRATION_SPOTS, CHECK_SPOTS, GazeTracker, gazeErrorPx } from './gaze.ts'
+import {
+  CALIBRATION_SPOTS,
+  CHECK_SPOTS,
+  GazeTracker,
+  gazeErrorPx,
+  isSingleColumn,
+  locateParagraphInLayout,
+  type ViewportLayout,
+} from './gaze.ts'
 
 const T0 = 1_000_000
 const FRAME_MS = 100 // 10 frames a second
@@ -128,11 +136,51 @@ describe('gazeErrorPx', () => {
 })
 
 describe('dot spots', () => {
-  it('puts 9 calibration dots on a 3 × 3 grid, and no check dot on one of them', () => {
-    expect(CALIBRATION_SPOTS).toHaveLength(9)
-    expect(new Set(CALIBRATION_SPOTS.map((spot) => `${spot.x},${spot.y}`)).size).toBe(9)
+  it('puts 17 distinct calibration dots on RealEye’s grid, and no check dot on one of them', () => {
+    expect(CALIBRATION_SPOTS).toHaveLength(17)
+    expect(new Set(CALIBRATION_SPOTS.map((spot) => `${spot.x},${spot.y}`)).size).toBe(17)
     for (const check of CHECK_SPOTS) {
       expect(CALIBRATION_SPOTS.some((spot) => spot.x === check.x && spot.y === check.y)).toBe(false)
     }
+  })
+})
+
+describe('locateParagraphInLayout', () => {
+  const singleColLayout: ViewportLayout = {
+    viewport: { left: 60, right: 960, top: 40, bottom: 720 },
+    paragraphs: [
+      { id: 'p0', index: 0, left: 260, right: 760, top: 80, bottom: 200 },
+      { id: 'p1', index: 1, left: 260, right: 760, top: 230, bottom: 360 },
+      { id: 'p2', index: 2, left: 260, right: 760, top: 390, bottom: 520 },
+    ],
+  }
+
+  const twoColLayout: ViewportLayout = {
+    viewport: { left: 60, right: 960, top: 40, bottom: 720 },
+    paragraphs: [
+      { id: 'left0', index: 0, left: 100, right: 460, top: 100, bottom: 300 },
+      { id: 'right0', index: 1, left: 520, right: 880, top: 100, bottom: 300 },
+    ],
+  }
+
+  it('distinguishes single-column from two-column layouts', () => {
+    expect(isSingleColumn(singleColLayout.paragraphs)).toBe(true)
+    expect(isSingleColumn(twoColLayout.paragraphs)).toBe(false)
+  })
+
+  it('tolerates horizontal margin drift in single-column views but returns null outside the viewport', () => {
+    // 140 px left of the text column, still inside the reading viewport
+    expect(locateParagraphInLayout({ x: 120, y: 290 }, singleColLayout)).toBe('p1')
+    // Over the BuddyPanel on the right (outside viewport)
+    expect(locateParagraphInLayout({ x: 1050, y: 290 }, singleColLayout)).toBeNull()
+    // Far below the last paragraph (beyond vertical margin)
+    expect(locateParagraphInLayout({ x: 500, y: 650 }, singleColLayout)).toBeNull()
+  })
+
+  it('keeps side-by-side columns separate in two-column PDFs', () => {
+    expect(locateParagraphInLayout({ x: 250, y: 200 }, twoColLayout)).toBe('left0')
+    expect(locateParagraphInLayout({ x: 700, y: 200 }, twoColLayout)).toBe('right0')
+    // Far outside right column beyond multi-column horizontal margin
+    expect(locateParagraphInLayout({ x: 940, y: 200 }, twoColLayout)).toBeNull()
   })
 })

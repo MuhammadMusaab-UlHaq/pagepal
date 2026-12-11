@@ -22,11 +22,11 @@ import { ANNOUNCE_DELAY_MS } from './BuddyPanel.tsx'
 
 export type CameraDialogStep = 'ask' | 'check'
 
-/** Within the camera check: the preview, the dots one by one, a word before the accuracy check, the check, then what it found. */
+/** Within the camera check: preview, 17 calibration dots, lead-in, fitting/accuracy check, then result. */
 type CheckStage = 'preview' | 'dots' | 'ready' | 'accuracy' | 'result'
 
-// The eyes take about this long to reach a new dot, so a press that comes sooner waits before recording.
-const DOT_ARRIVE_MS = 400
+// Match RealEye's demo: wait 200 ms after the click/press so the gaze is settled squarely on the dot.
+const DOT_CAPTURE_DELAY_MS = 200
 
 const DRIFT_WAIT = formatDuration(SIGNAL_PERSIST_S * 1000)
 const RECAP_WAIT = formatDuration(RECAP_AFTER_AWAY_S * 1000)
@@ -46,7 +46,7 @@ interface CameraDialogProps {
   gaze: GazeStatus
   onChoose: (useCamera: boolean) => Promise<boolean> // saves the choice and starts the session; false if it didn't start
   onSkipSession: () => void // stops the camera for this session only; the saved choice stays 'on'
-  onCameraOff: () => void   // saves 'off' and stops the camera; the session carries on
+  onCameraOff: () => void // saves 'off' and stops the camera; the session carries on
   onClose: () => void
 }
 
@@ -54,7 +54,7 @@ interface CameraDialogProps {
  * On the first Start session, asks whether to use the camera. Each time the camera starts after that (and on
  * Check camera), shows the mirrored preview so the student can set the laptop up, learns their reading posture,
  * and then says what the camera sees right now and what that means while they read. From there the student can
- * calibrate their eyes: dots one at a time across the whole window, then an accuracy check, then what it found.
+ * calibrate their eyes: 17 dots one at a time across the window, then an accuracy check, then what it found.
  */
 export function CameraDialog({
   initialStep,
@@ -80,7 +80,6 @@ export function CameraDialog({
   const [stopped, setStopped] = useState(false) // calibrating was stopped, so the preview says gaze is off
   const dotRef = useRef<HTMLButtonElement>(null)
   const startCheckRef = useRef<HTMLButtonElement>(null)
-  const dotShownAt = useRef(0)
   const calibration = useRef(0) // counts calibration runs, so one that was stopped drops what comes back late
   const noCamera = checking && (camera === 'blocked' || camera === 'failed')
   const canCalibrate = camera === 'on' && checkState.baselineSet
@@ -102,7 +101,7 @@ export function CameraDialog({
   }, [checking, noCamera, stage])
 
   useEffect(() => {
-    dotShownAt.current = Date.now()
+    if (stage === 'dots') dotRef.current?.focus()
   }, [stage, dotIndex])
 
   // Space presses the dot wherever the focus is, as a click elsewhere in the window takes it from the dot.
@@ -194,16 +193,15 @@ export function CameraDialog({
   }
 
   async function pressDot() {
-    const dot = dotRef.current
-    if (recording || !dot) return
+    const spot = CALIBRATION_SPOTS[dotIndex]
+    if (recording || !spot) return
     const run = calibration.current
-    const box = dot.getBoundingClientRect() // before it shrinks
     setRecording(true)
     setLostFace(false)
-    const arriving = dotShownAt.current + DOT_ARRIVE_MS - Date.now()
-    if (arriving > 0) await new Promise((resolve) => setTimeout(resolve, arriving))
+    await new Promise((resolve) => setTimeout(resolve, DOT_CAPTURE_DELAY_MS))
     const recorded =
-      run === calibration.current && (await recordDot({ x: box.left + box.width / 2, y: box.top + box.height / 2 }))
+      run === calibration.current &&
+      (await recordDot({ x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }))
     if (run !== calibration.current) return
     setRecording(false)
     if (!recorded) setLostFace(true)
@@ -213,7 +211,7 @@ export function CameraDialog({
 
   async function startCheck() {
     const run = calibration.current
-    setDotIndex(0)
+    setDotIndex(-1) // -1 while the eye model fits before the first check dot appears
     setStage('accuracy')
     const error = await checkGazeAccuracy((index) => {
       if (run === calibration.current) setDotIndex(index)
@@ -290,19 +288,41 @@ export function CameraDialog({
                 </h2>
                 <p id="camera-dialog-description" role="status">
                   {lostFace
-                    ? "PagePal couldn't see your face for a moment. Keep your face in view, press the dot again and keep looking until it moves. If it keeps happening, stop and check the camera picture."
-                    : `Look at the dot, press Space or click it, and keep looking until it moves. Dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}.`}
+                    ? "PagePal couldn't see your face for a moment. Keep your face in view and click the dot again. If it keeps happening, stop and check the camera picture."
+                    : `Look directly at the highlighted dot and click it (or press Space). Dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}.`}
                 </p>
                 {stopButton}
               </div>
-              <button
-                ref={dotRef}
-                type="button"
-                className={recording ? 'calibration-dot recording' : 'calibration-dot'}
-                style={spotStyle(CALIBRATION_SPOTS[dotIndex])}
-                aria-label={`Dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}. Look at it, press Space or click it, and keep looking until it moves.`}
-                onClick={() => void pressDot()}
-              />
+              {CALIBRATION_SPOTS.map((spot, idx) => {
+                const isCurrent = idx === dotIndex
+                const isDone = idx < dotIndex
+                const cls = [
+                  'calibration-dot',
+                  isCurrent && recording && 'recording',
+                  isDone && 'done',
+                  !isCurrent && !isDone && 'upcoming',
+                ]
+                  .filter(Boolean)
+                  .join(' ')
+                return (
+                  <button
+                    key={idx}
+                    ref={isCurrent ? dotRef : undefined}
+                    type="button"
+                    className={cls}
+                    style={spotStyle(spot)}
+                    disabled={!isCurrent}
+                    tabIndex={isCurrent ? 0 : -1}
+                    aria-hidden={!isCurrent || undefined}
+                    aria-label={
+                      isCurrent
+                        ? `Dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}. Look at it and click it or press Space.`
+                        : undefined
+                    }
+                    onClick={isCurrent ? () => void pressDot() : undefined}
+                  />
+                )
+              })}
             </>
           ) : stage === 'ready' ? (
             <div className="calibration-text">
@@ -328,20 +348,20 @@ export function CameraDialog({
                   Checking how well it worked
                 </h2>
                 <p id="camera-dialog-description" role="status">
-                  Keep looking at the dot until it moves. No need to press it.
+                  {dotIndex < 0
+                    ? 'Setting up your eye model…'
+                    : 'Keep looking at the dot until it moves. No need to press it.'}
                 </p>
                 {stopButton}
               </div>
-              <div className="calibration-dot check" style={spotStyle(CHECK_SPOTS[dotIndex])} />
+              {dotIndex >= 0 && <div className="calibration-dot check" style={spotStyle(CHECK_SPOTS[dotIndex]!)} />}
             </>
           ) : stage === 'result' ? (
             <>
               <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
                 {gaze === 'on' ? 'Eyes calibrated' : 'Eye tracking too rough this time'}
               </h2>
-              <div id="camera-dialog-description">
-                {resultText(gaze, errorPx)}
-              </div>
+              <div id="camera-dialog-description">{resultText(gaze, errorPx)}</div>
               <div className="actions">
                 <button type="button" className="primary" onClick={close}>
                   {gaze === 'on' ? 'Done' : 'Done, head only'}
@@ -411,7 +431,7 @@ export function CameraDialog({
                         aria-describedby={canCalibrate ? undefined : 'calibrate-hint'}
                         onClick={startDots}
                       >
-                        Calibrate your eyes (about 30 s)
+                        Calibrate your eyes (about 15 s)
                       </button>
                       <button type="button" onClick={close}>
                         Done, head only

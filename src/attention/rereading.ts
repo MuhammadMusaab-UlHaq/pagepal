@@ -17,6 +17,17 @@ interface Reread {
   at: EpochMs
 }
 
+export interface RereadDebugState {
+  furthest: number | null
+  settlingIndex: number | null
+  settlingElapsedMs: number
+  settlingTargetMs: number
+  reachingIndex: number | null
+  reachingElapsedMs: number
+  rereadCount: number
+  countedIndex: number | null
+}
+
 export class RereadTracker {
   private readonly settleMs: number
   private readonly reachAfterSettle: boolean
@@ -41,6 +52,21 @@ export class RereadTracker {
   /** The furthest paragraph reached since the last jump, or null before the first one. */
   get furthest(): number | null {
     return this.furthestIndex
+  }
+
+  /** Read-only snapshot for the live gaze debug overlay. */
+  getDebugState(now: EpochMs): RereadDebugState {
+    const activeRereads = this.rereads.filter((r) => now - r.at <= REREAD_WINDOW_S * 1000).length
+    return {
+      furthest: this.furthestIndex,
+      settlingIndex: this.settling?.index ?? null,
+      settlingElapsedMs: this.settling ? Math.max(0, now - this.settling.since) : 0,
+      settlingTargetMs: this.settleMs,
+      reachingIndex: this.reaching?.index ?? null,
+      reachingElapsedMs: this.reaching ? Math.max(0, now - this.reaching.since) : 0,
+      rereadCount: activeRereads,
+      countedIndex: this.counted,
+    }
   }
 
   /**

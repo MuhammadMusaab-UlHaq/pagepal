@@ -1,13 +1,15 @@
-// Gaze at paragraph level. Each frame's gaze point is matched to the paragraph under it at that moment, so a
-// student who keeps their eyes still and scrolls the text under them is moving through the text. A single frame
-// is too noisy to trust, so the gaze paragraph is the one most of the last GAZE_WINDOW_MS of frames on a
-// paragraph agree on.
+// Gaze at paragraph level. Each frame's gaze point is matched to the nearest visible paragraph (with wide
+// horizontal tolerance in single-column views and tighter tolerance for two-column PDFs), then smoothed by
+// windowed majority voting with hysteresis so edge jitter doesn't flicker to unsure.
 import type { EpochMs, Signal } from '../types.ts'
 import {
   GAZE_AGREE_SHARE,
+  GAZE_MARGIN_Y_PX,
   GAZE_MIN_HIT_SHARE,
   GAZE_MIN_SAMPLES,
+  GAZE_MULTI_COL_MARGIN_X_PX,
   GAZE_ON_SCREEN_SHARE,
+  GAZE_SINGLE_COL_MARGIN_X_PX,
   GAZE_WINDOW_MS,
 } from './thresholds.ts'
 
@@ -16,17 +18,42 @@ export interface Point {
   y: number
 }
 
-/** Where the calibration dots go, as fractions of the window: corners, edge middles and centre, in this order. */
+export interface ParagraphRect {
+  id: string
+  index: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export interface ViewportLayout {
+  viewport: { left: number; right: number; top: number; bottom: number }
+  paragraphs: ParagraphRect[]
+}
+
+/**
+ * Where the calibration dots go, as fractions of the window: RealEye's exact 17-point grid
+ * (4x4 uniform grid from 0.05 to 0.95 plus the centre).
+ */
 export const CALIBRATION_SPOTS: Point[] = [
-  { x: 0.1, y: 0.1 },
-  { x: 0.5, y: 0.1 },
-  { x: 0.9, y: 0.1 },
-  { x: 0.9, y: 0.5 },
+  { x: 0.05, y: 0.05 },
+  { x: 0.35, y: 0.05 },
+  { x: 0.65, y: 0.05 },
+  { x: 0.95, y: 0.05 },
+  { x: 0.05, y: 0.35 },
+  { x: 0.35, y: 0.35 },
+  { x: 0.65, y: 0.35 },
+  { x: 0.95, y: 0.35 },
+  { x: 0.05, y: 0.65 },
+  { x: 0.35, y: 0.65 },
+  { x: 0.65, y: 0.65 },
+  { x: 0.95, y: 0.65 },
+  { x: 0.05, y: 0.95 },
+  { x: 0.35, y: 0.95 },
+  { x: 0.65, y: 0.95 },
+  { x: 0.95, y: 0.95 },
   { x: 0.5, y: 0.5 },
-  { x: 0.1, y: 0.5 },
-  { x: 0.1, y: 0.9 },
-  { x: 0.5, y: 0.9 },
-  { x: 0.9, y: 0.9 },
 ]
 
 /**
@@ -49,9 +76,63 @@ interface Sample extends LocatedGaze {
   at: EpochMs
 }
 
+/** True when visible paragraph boxes stack vertically with no side-by-side column overlap. */
+export function isSingleColumn(paragraphs: readonly ParagraphRect[]): boolean {
+  for (let i = 0; i < paragraphs.length; i++) {
+    for (let j = i + 1; j < paragraphs.length; j++) {
+      const a = paragraphs[i]!
+      const b = paragraphs[j]!
+      if (a.id === b.id) continue
+      const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)
+      const disjointX = a.right + 4 <= b.left || b.right + 4 <= a.left
+      if (overlapY > 4 && disjointX) return false
+    }
+  }
+  return true
+}
+
+/**
+ * Finds the paragraph nearest `point` inside the reading viewport. Single-column views tolerate wider horizontal
+ * noise so eyes near a margin stay on their paragraph; two-column PDFs use tighter horizontal bounds to separate columns.
+ */
+export function locateParagraphInLayout(point: Point, layout: ViewportLayout): string | null {
+  const { viewport, paragraphs } = layout
+  if (
+    paragraphs.length === 0 ||
+    point.x < viewport.left ||
+    point.x > viewport.right ||
+    point.y < viewport.top ||
+    point.y > viewport.bottom
+  ) {
+    return null
+  }
+  const singleCol = isSingleColumn(paragraphs)
+  const maxX = singleCol ? GAZE_SINGLE_COL_MARGIN_X_PX : GAZE_MULTI_COL_MARGIN_X_PX
+  const maxY = GAZE_MARGIN_Y_PX
+
+  let bestId: string | null = null
+  let bestScore = Infinity
+  for (const p of paragraphs) {
+    const dx = Math.max(p.left - point.x, 0, point.x - p.right)
+    const dy = Math.max(p.top - point.y, 0, point.y - p.bottom)
+    if (dx > maxX || dy > maxY) continue
+    // In single-column views, paragraphs stack vertically so score primarily by vertical distance.
+    const score = singleCol ? dy + dx * 0.05 : Math.hypot(dx, dy)
+    if (score < bestScore) {
+      bestScore = score
+      bestId = p.id
+    }
+  }
+  return bestId
+}
+
 export class GazeTracker {
   private samples: Sample[] = []
   private sent: LocatedGaze | null = null
+
+  get currentParagraphId(): string | null {
+    return this.sent?.paragraphId ?? null
+  }
 
   /**
    * One frame's gaze; null when the frame had no gaze (no face, for example). Returns a gaze Signal when the
@@ -122,5 +203,5 @@ export function gazeErrorPx(checks: { target: Point; predictions: Point[] }[]): 
   )
   distances.sort((a, b) => a - b)
   const middle = Math.floor(distances.length / 2)
-  return distances.length % 2 === 1 ? distances[middle] : (distances[middle - 1] + distances[middle]) / 2
+  return distances.length % 2 === 1 ? distances[middle]! : (distances[middle - 1]! + distances[middle]!) / 2
 }

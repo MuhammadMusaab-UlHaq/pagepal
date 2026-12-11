@@ -12,12 +12,11 @@ import { sessionsRouter } from './sessions.ts'
 const ALLOWED_HOSTNAMES = new Set(['localhost', '127.0.0.1'])
 const PDFJS_DIR = dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'))
 const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm', 'iccs']
-const FACE_MESH_DIR = join(
-  dirname(createRequire(import.meta.url).resolve('webgazer/package.json')),
-  'dist',
-  'mediapipe',
-  'face_mesh',
+const MEDIAPIPE_WASM_DIR = join(
+  dirname(createRequire(import.meta.url).resolve('@mediapipe/tasks-vision')),
+  'wasm',
 )
+const MEDIAPIPE_MODELS_DIR = join(import.meta.dirname, '..', 'vendor', 'mediapipe')
 const JSON_ONLY_METHODS = new Set(['POST', 'PUT', 'DELETE'])
 const NOT_PAGES = ['/api/', '/pdfjs/', '/mediapipe/']
 
@@ -52,8 +51,9 @@ export function createApp(db: DatabaseSync, frontend?: RequestHandler): Express 
   app.use('/pdfjs', (_req, res) => {
     res.sendStatus(404)
   })
-  // The camera's face tracker (WebGazer's copy of MediaPipe Face Mesh) loads its model and wasm from here.
-  app.use('/mediapipe/face_mesh', express.static(FACE_MESH_DIR))
+  // MediaPipe Face Landmarker loads its wasm runtime and model file from here, so no request leaves the laptop.
+  app.use('/mediapipe/wasm', express.static(MEDIAPIPE_WASM_DIR))
+  app.use('/mediapipe/models', express.static(MEDIAPIPE_MODELS_DIR))
   app.use('/mediapipe', (_req, res) => {
     res.sendStatus(404)
   })

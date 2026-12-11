@@ -365,11 +365,13 @@ describe('requests the app would never make', () => {
     }
   })
 
-  it("serves the camera's face tracker files from this server, and a 404 for a missing one", async () => {
-    const response = await fetch(`${baseUrl}/mediapipe/face_mesh/face_mesh.binarypb`)
-    expect(response.status).toBe(200)
-    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0)
-    for (const path of ['/mediapipe/face_mesh/missing.js', '/mediapipe/missing.js']) {
+  it("serves the camera's face tracker wasm and model from this server, and a 404 for a missing one", async () => {
+    for (const path of ['/mediapipe/wasm/vision_wasm_internal.wasm', '/mediapipe/models/face_landmarker.task']) {
+      const response = await fetch(`${baseUrl}${path}`)
+      expect(response.status, path).toBe(200)
+      expect((await response.arrayBuffer()).byteLength, path).toBeGreaterThan(0)
+    }
+    for (const path of ['/mediapipe/wasm/missing.js', '/mediapipe/models/missing.task', '/mediapipe/missing.js']) {
       const missing = await fetch(`${baseUrl}${path}`)
       expect(missing.status, path).toBe(404)
       expect(await missing.text(), path).not.toBe(APP_PAGE)
