@@ -55,6 +55,11 @@ export interface PdfControls {
   closeFind: () => void
   /** The page point under a point in the window (client pixels); null if no page shows there. */
   pdfPointAt: (clientX: number, clientY: number) => PdfPoint | null
+  /** Maps a PDF-point box on `pageNumber` to client pixels if that page is currently rendered; null otherwise. */
+  boxToClientRect: (
+    pageNumber: number,
+    box: { left: number; bottom: number; right: number; top: number },
+  ) => { left: number; right: number; top: number; bottom: number } | null
 }
 
 /** A point on a page, in PDF points (origin at the bottom-left), and how many CSS pixels one point takes now. */
@@ -68,7 +73,11 @@ export interface PdfPoint {
 /** The parts of a pdf.js page view used here; the viewer's types leave it as any. */
 interface PageView {
   div: HTMLDivElement
-  viewport: { scale: number; convertToPdfPoint: (x: number, y: number) => number[] }
+  viewport: {
+    scale: number
+    convertToPdfPoint: (x: number, y: number) => number[]
+    convertToViewportPoint: (x: number, y: number) => number[]
+  }
 }
 
 interface MatchesCount {
@@ -330,6 +339,22 @@ export async function showPdf(
         clientY - rect.top - pageView.div.clientTop,
       )
       return { page, x, y, pxPerPt: pageView.viewport.scale }
+    },
+    boxToClientRect: (pageNumber, box) => {
+      const pageView: PageView | undefined = pageNumber > 0 ? viewer.getPageView(pageNumber - 1) : undefined
+      if (!pageView || !pageView.div.isConnected) return null
+      const rect = pageView.div.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return null
+      const [x1, y1] = pageView.viewport.convertToViewportPoint(box.left, box.top)
+      const [x2, y2] = pageView.viewport.convertToViewportPoint(box.right, box.bottom)
+      const ox = rect.left + pageView.div.clientLeft
+      const oy = rect.top + pageView.div.clientTop
+      return {
+        left: ox + Math.min(x1, x2),
+        right: ox + Math.max(x1, x2),
+        top: oy + Math.min(y1, y2),
+        bottom: oy + Math.max(y1, y2),
+      }
     },
   }
 }

@@ -862,9 +862,9 @@ dialog.calibrating {
   justify-content: center;
 }
 
-/* While dots show: one short block between the dots' rows, with Stop beside the words, so neither sits near a dot */
+/* While dots show: one short block between rows 0 (5%) and 1 (35%), so neither the text nor Stop sits on a dot */
 .calibration-text.measuring {
-  top: 30%;
+  top: 20%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -893,7 +893,7 @@ dialog.calibrating {
   border: 0;
   border-radius: 50%;
   background: var(--accent);
-  transition: transform 0.8s linear;
+  transition: transform 0.2s linear, opacity 0.15s ease;
 }
 
 /* A small centre to look at */
@@ -905,9 +905,19 @@ dialog.calibrating {
   background: var(--surface);
 }
 
-/* Shrinks while PagePal records it */
+/* Shrinks while PagePal captures it */
 .calibration-dot.recording {
-  transform: scale(0.4);
+  transform: scale(0.55);
+}
+
+.calibration-dot.done {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.calibration-dot.upcoming {
+  opacity: 0.18;
+  pointer-events: none;
 }
 
 /* The accuracy check's dots are rings, as there's nothing to press, and so is a recording dot without motion */
@@ -1104,4 +1114,129 @@ dialog .camera-live {
 
 .reader-message h1 + .actions {
   margin-top: 1.5rem;
+}
+
+/* Opt-in live gaze debug overlay (Ctrl+Shift+G or ?debug=gaze) */
+.gaze-debug-root {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+}
+
+.gaze-debug-boxes {
+  position: absolute;
+  inset: 0;
+}
+
+.gaze-debug-box {
+  position: fixed;
+  box-sizing: border-box;
+  border: 1px dashed rgba(120, 130, 145, 0.45);
+  border-radius: 4px;
+}
+
+.gaze-debug-box.is-current {
+  border: 2px solid #16a34a;
+  background: rgba(22, 163, 74, 0.06);
+}
+
+.gaze-debug-box.is-furthest {
+  border-style: dashed;
+  border-color: #2563eb;
+  border-width: 2px;
+}
+
+.gaze-debug-box.is-settling {
+  border: 2px solid #d97706;
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.gaze-debug-tag {
+  position: absolute;
+  top: -1.1rem;
+  left: 0;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  background: rgba(20, 24, 31, 0.82);
+  color: #f8fafc;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.gaze-debug-dot {
+  position: fixed;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.gaze-debug-dot.raw {
+  width: 8px;
+  height: 8px;
+  background: rgba(148, 163, 184, 0.75);
+}
+
+.gaze-debug-dot.smooth {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--accent);
+  background: rgba(56, 189, 248, 0.18);
+}
+
+.gaze-debug-dot.smooth span {
+  position: absolute;
+  left: 26px;
+  top: -2px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(20, 24, 31, 0.85);
+  color: #f8fafc;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.gaze-debug-panel {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  width: min(34rem, calc(100vw - 2rem));
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+
+.gaze-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.gaze-debug-row {
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+}
+
+.gaze-debug-row b {
+  color: var(--text);
+}
+
+.gaze-debug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.gaze-debug-actions button {
+  min-height: 2rem;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
 }

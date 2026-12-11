@@ -2,15 +2,21 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ApiError, getDoc, getDocFile, getExplanation, getQuiz, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
+import {
+  locateParagraphInLayout,
+  type ParagraphRect,
+  type ViewportLayout,
+} from '../attention/gaze.ts'
+import { publishGazeDiag } from '../attention/gazeDiag.ts'
 import * as session from '../attention/session.ts'
-import { GAZE_MARGIN_PX } from '../attention/thresholds.ts'
-import { locationOfBox, paragraphAtLocation, paragraphAtPoint } from '../pdf/paragraphGeometry.ts'
+import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
+import { GazeDebugOverlay } from '../reader/GazeDebugOverlay.tsx'
 import { OutlinePanel, type OutlineItem } from '../reader/OutlinePanel.tsx'
 import { buddyTrouble, type BuddyAnswer } from '../reader/offerText.ts'
 import { PdfView } from '../reader/PdfView.tsx'
@@ -238,21 +244,50 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   }, [view, controls])
 
   // Where the view showing now has its paragraphs on screen, for the camera's gaze. The reader only answers
-  // "which paragraph is at this point"; it never sees where the student looks.
+  // "which paragraph is at this point"; it never sees where the student looks. Rects are cached and refreshed
+  // on scroll/resize/zoom (or every 500 ms for lazy pdf.js page mounts) to avoid per-frame DOM layout queries.
   useEffect(() => {
-    if (view === 'text') {
-      session.setParagraphLocator((x, y) => (textViewRef.current ? paragraphInTextView(textViewRef.current, x, y) : null))
-    } else if (controls) {
-      session.setParagraphLocator((x, y) => {
-        const point = controls.pdfPointAt(x, y)
-        if (!point) return null
-        return paragraphAtPoint(doc.sections, point.page, point.x, point.y, GAZE_MARGIN_PX / point.pxPerPt)?.id ?? null
-      })
-    } else {
+    const container = view === 'text' ? textViewRef.current : pagesRef.current
+    if (!container || (view === 'pdf' && !controls) || outlineOpen) {
       session.setParagraphLocator(null)
+      publishGazeDiag({ layout: null })
+      return
     }
-    return () => session.setParagraphLocator(null)
-  }, [view, controls, doc.sections])
+    const LAYOUT_CACHE_MAX_AGE_MS = 500
+    let cached: ViewportLayout | null = null
+    let cachedAt = 0
+    let dirty = true
+    const invalidate = () => {
+      dirty = true
+    }
+    const getLayout = (): ViewportLayout | null => {
+      const now = performance.now()
+      if (dirty || !cached || now - cachedAt >= LAYOUT_CACHE_MAX_AGE_MS) {
+        cached =
+          view === 'text'
+            ? textViewportLayout(container)
+            : controls
+              ? pdfViewportLayout(container, controls, doc.sections)
+              : null
+        cachedAt = now
+        dirty = false
+      }
+      return cached
+    }
+    container.addEventListener('scroll', invalidate, { passive: true })
+    window.addEventListener('resize', invalidate, { passive: true })
+    session.setParagraphLocator((x, y) => {
+      const layout = getLayout()
+      publishGazeDiag({ layout })
+      return layout ? locateParagraphInLayout({ x, y }, layout) : null
+    })
+    return () => {
+      container.removeEventListener('scroll', invalidate)
+      window.removeEventListener('resize', invalidate)
+      session.setParagraphLocator(null)
+      publishGazeDiag({ layout: null })
+    }
+  }, [view, controls, doc.sections, zoom, outlineOpen, findOpen])
 
   // Leaving the reader, closing the tab or switching away from it sends the place straight away.
   useEffect(() => {
@@ -769,27 +804,52 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           }}
         />
       )}
+      {import.meta.env.DEV && <GazeDebugOverlay />}
     </div>
   )
 }
 
-/** The Text view paragraph nearest a point in the window, counting only those within GAZE_MARGIN_PX of it. */
-function paragraphInTextView(view: HTMLElement, x: number, y: number): string | null {
-  // Not on the view, or on something drawn over it (the outline): no paragraph.
-  const hit = document.elementFromPoint(x, y)
-  if (!hit || !view.contains(hit)) return null
-  let nearest: string | null = null
-  let nearestDistance = Infinity
-  for (const paragraph of view.querySelectorAll<HTMLElement>('[data-paragraph-id]')) {
-    const box = paragraph.getBoundingClientRect()
-    if (box.top - GAZE_MARGIN_PX > y) break // they run down the view in reading order
-    const distance = Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom))
-    if (distance <= GAZE_MARGIN_PX && distance < nearestDistance) {
-      nearest = paragraph.dataset.paragraphId ?? null
-      nearestDistance = distance
+function textViewportLayout(view: HTMLElement): ViewportLayout {
+  const vr = view.getBoundingClientRect()
+  const paragraphs: ParagraphRect[] = []
+  let index = 0
+  for (const el of view.querySelectorAll<HTMLElement>('[data-paragraph-id]')) {
+    const id = el.dataset.paragraphId
+    if (!id) continue
+    const box = el.getBoundingClientRect()
+    const currentIndex = index++
+    if (box.bottom <= vr.top || box.top >= vr.bottom) continue
+    paragraphs.push({ id, index: currentIndex, left: box.left, right: box.right, top: box.top, bottom: box.bottom })
+  }
+  return { viewport: { left: vr.left, right: vr.right, top: vr.top, bottom: vr.bottom }, paragraphs }
+}
+
+function pdfViewportLayout(
+  container: HTMLElement,
+  controls: PdfControls,
+  sections: StudyDoc['sections'],
+): ViewportLayout {
+  const vr = container.getBoundingClientRect()
+  const paragraphs: ParagraphRect[] = []
+  let index = 0
+  for (const section of sections) {
+    for (const paragraph of section.paragraphs) {
+      const currentIndex = index++
+      for (const box of paragraph.boxes) {
+        const rect = controls.boxToClientRect(box.page, box)
+        if (!rect || rect.bottom <= vr.top || rect.top >= vr.bottom) continue
+        paragraphs.push({
+          id: paragraph.id,
+          index: currentIndex,
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+        })
+      }
     }
   }
-  return nearest
+  return { viewport: { left: vr.left, right: vr.right, top: vr.top, bottom: vr.bottom }, paragraphs }
 }
 
 function backLabel(backPlace: BackPlace | undefined): string | null {

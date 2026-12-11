@@ -14,7 +14,7 @@ import {
 import { MAX_SESSION_EVENTS_PER_REQUEST } from '../limits.ts'
 import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, Signal, StudyDoc } from '../types.ts'
 import { forgetPose, holdPoses, resetGaze, setGazeOn, startCamera, type CameraStatus } from './camera.ts'
-import { ContextLayer, type CameraStopCause, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
+import { ContextLayer, type CameraStopCause, type LayerDebugState, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
 import { startSensors } from './sensors.ts'
 import {
   BROWSER_FIND_BLUR_WAIT_MS,
@@ -130,6 +130,33 @@ export function subscribe(listener: () => void): () => void {
 
 export function getSnapshot(): SessionSnapshot {
   return snapshot
+}
+
+/** Read-only session + attention-layer state for the opt-in live gaze debug overlay. */
+export function getDebugSnapshot(): {
+  status: SessionStatus
+  camera: SessionCamera
+  gaze: GazeStatus
+  faceMissing: boolean
+  layer: LayerDebugState | null
+} {
+  return {
+    status: snapshot.status,
+    camera: snapshot.camera,
+    gaze: snapshot.gaze,
+    faceMissing: snapshot.faceMissing,
+    layer: current?.layer?.getDebugState(Date.now()) ?? null,
+  }
+}
+
+/** Forces gaze tracking on when calibration error exceeded the study cutoff, strictly for dev testing. */
+export function forceGazeOnForDebug(): boolean {
+  if (!current) return false
+  setGazeOn(true)
+  gaze = 'on'
+  current.layer?.setGazeInUse(true)
+  publish()
+  return true
 }
 
 /** The account signed in, whose camera choice applies. */

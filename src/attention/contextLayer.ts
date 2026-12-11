@@ -13,7 +13,7 @@ import type {
   WhyNow,
 } from '../types.ts'
 import type { HeadPose } from './headPose.ts'
-import { RereadTracker, type RereadSpot } from './rereading.ts'
+import { RereadTracker, type RereadDebugState, type RereadSpot } from './rereading.ts'
 import {
   AWAY_AFTER_S,
   GAZE_REREAD_SETTLE_S,
@@ -45,6 +45,20 @@ type StretchLevel = 'none' | 'drifted' | 'away'
 
 /** Why the camera stretch ended without a return: turned off, stopped working, or opened in the camera check. */
 export type CameraStopCause = 'turnedOff' | 'failed' | 'checking'
+
+export interface LayerDebugState {
+  state: AttentionState
+  gazeInUse: boolean
+  hidden: boolean
+  blurred: boolean
+  cameraStretched: boolean
+  offerOpen: InterventionKind | null
+  offerCooldownLeftMs: number
+  explainQuietLeftMs: number
+  gazeReread: RereadDebugState
+  scrollReread: RereadDebugState
+  paragraphIds: readonly string[]
+}
 
 interface SectionVisit {
   sectionIndex: number
@@ -125,6 +139,25 @@ export class ContextLayer {
   /** Whether the camera's stretch has persisted with no face in view. */
   get faceMissing(): boolean {
     return !this.paused && this.cameraLevel !== 'none' && this.noFaceSince !== null
+  }
+
+  /** Read-only snapshot for the opt-in live gaze debug overlay. */
+  getDebugState(now: EpochMs): LayerDebugState {
+    const cooldownEnd = this.lastOfferAt === null ? 0 : this.lastOfferAt + OFFER_GAP_S * 1000
+    const explainQuietEnd = this.quietUntil.get('explain') ?? 0
+    return {
+      state: this.state,
+      gazeInUse: this.gazeInUse,
+      hidden: this.hidden,
+      blurred: this.blurred,
+      cameraStretched: this.cameraSince !== null,
+      offerOpen: this.openOffer?.kind ?? null,
+      offerCooldownLeftMs: Math.max(0, cooldownEnd - now),
+      explainQuietLeftMs: Math.max(0, explainQuietEnd - now),
+      gazeReread: this.gazeRereading.getDebugState(now),
+      scrollReread: this.rereading.getDebugState(now),
+      paragraphIds: this.paragraphIds,
+    }
   }
 
   signal(signal: Signal): LayerOutput[] {
