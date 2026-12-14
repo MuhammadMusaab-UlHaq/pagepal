@@ -378,6 +378,21 @@ describe('requests the app would never make', () => {
     }
   })
 
+  it("serves Whisper's runtime from this server, and nothing else from its folder", async () => {
+    for (const path of ['/whisper/ort/ort-wasm-simd-threaded.asyncify.mjs', '/whisper/ort/ort-wasm-simd-threaded.asyncify.wasm']) {
+      const response = await fetch(`${baseUrl}${path}`)
+      expect(response.status, path).toBe(200)
+      // The browser imports the .mjs as a module and compiles the .wasm while it streams: both need these types.
+      expect(response.headers.get('content-type'), path).toMatch(path.endsWith('.mjs') ? /javascript/ : /^application\/wasm/)
+      expect((await response.arrayBuffer()).byteLength, path).toBeGreaterThan(0)
+    }
+    for (const path of ['/whisper/ort/ort.node.min.js', '/whisper/ort/..%2Fpackage.json', '/whisper/models/missing/config.json', '/whisper/missing.js']) {
+      const missing = await fetch(`${baseUrl}${path}`)
+      expect(missing.status, path).toBe(404)
+      expect(await missing.text(), path).not.toBe(APP_PAGE)
+    }
+  })
+
   it('sends a page asked for at 127.0.0.1 to the same place at localhost, where the camera works without an alert', async () => {
     const port = new URL(baseUrl).port
     const page = await fetch(`${baseUrl}/read/some-id?from=library`, { redirect: 'manual' })

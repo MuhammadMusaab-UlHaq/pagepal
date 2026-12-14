@@ -4,6 +4,7 @@ import { formatDuration } from '../attention/contextLayer.ts'
 import type { SessionOffer } from '../attention/session.ts'
 import { NOT_NOW_QUIET_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, QuizQuestion, Section } from '../types.ts'
+import type { VoiceStatus, VoiceTrouble } from '../voice/useVoiceInput.ts'
 
 /** What the buddy has done after Yes, said before its answer; null when it did nothing. */
 export const AFTER_YES: Record<InterventionKind, string | null> = {
@@ -120,6 +121,49 @@ export function buddyTrouble(error: unknown, kind: BuddyAnswerKind): BuddyTroubl
 /** Under the chat box, before anything is asked: what it's for and what leaves the laptop. */
 export const CHAT_HINT =
   "Ask about what's on your screen. Your question and the text of the pages it's on go to Groq, an online AI service, to write the answer. Press Enter to ask, or Shift+Enter for a new line."
+
+/** Added to CHAT_HINT when Speak shows. */
+export const CHAT_SPEAK_HINT =
+  'Or press Speak: what you say is turned into text in this browser, and the recording never leaves it.'
+
+/** While Speak is in use, read out as it changes. */
+export function voiceStatusText(status: VoiceStatus): string {
+  switch (status) {
+    case 'listening':
+      return "Listening… Press Done speaking when you've finished, or just stop talking."
+    case 'writing':
+      return 'Writing down what you said…'
+    case 'idle':
+      return ''
+  }
+}
+
+/** Why Speak gave nothing, and that typing always works. */
+export function voiceTroubleText(trouble: VoiceTrouble): string {
+  switch (trouble) {
+    case 'blocked':
+      return 'The browser blocked the microphone. To allow it, use the microphone or site settings icon in the address bar, then press Speak again. You can always type instead.'
+    case 'noMic':
+      return "PagePal couldn't find a microphone. You can type instead."
+    case 'silent':
+      return "PagePal didn't hear anything. Press Speak and try again, or type instead."
+    case 'failed':
+      return "PagePal couldn't write down what you said. Press Speak and try again, or type instead."
+  }
+}
+
+/** What to say to answer by voice, shown while listening. */
+export const OFFER_VOICE_PROMPT = 'Listening… Say "yes" or "not now".'
+export const QUIZ_VOICE_PROMPT = 'Listening… Say A, B or C.'
+
+/** A spoken reply that wasn't yes or not now, or not one of the options: say what was heard, and how to answer. */
+export function notUnderstoodText(heard: string, kind: 'offer' | 'quiz'): string {
+  const how = kind === 'offer' ? 'Say "yes" or "not now", or use the buttons.' : 'Say A, B or C, or press an answer.'
+  return `PagePal heard "${heard}". ${how}`
+}
+
+/** Once what was heard is in the box. */
+export const VOICE_HEARD = 'Check what PagePal heard, then press Ask.'
 
 /** Above the answer: which pages the buddy read for it, in order. "page 3", "pages 3–4", "pages 2 and 5". */
 export function chatAbout(pages: readonly number[]): string {

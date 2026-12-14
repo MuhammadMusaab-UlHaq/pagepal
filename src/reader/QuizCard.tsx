@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { QuizQuestion } from '../types.ts'
-import { optionLetter, quizFeedback, quizScoreText } from './offerText.ts'
+import { matchQuizOption } from '../voice/voiceReplies.ts'
+import { optionLetter, QUIZ_VOICE_PROMPT, quizFeedback, quizScoreText } from './offerText.ts'
+import { ReadAloudButton } from './ReadAloudButton.tsx'
+import { VoiceReply } from './VoiceReply.tsx'
 
 interface QuizProps {
   questions: QuizQuestion[] // 1 or 2, checked by the server
@@ -8,9 +11,14 @@ interface QuizProps {
 }
 
 /**
- * The buddy's quiz, one question at a time. Picking an option says straight away whether it was right, and
+ * The buddy's quiz, one question at a time. Picking an option (by button or by voice) says straight away whether it was right, and
  * which one was; then Next question, and after the last one the score.
  */
+/** The question and its options as Read aloud says them: "… A: Sound. B: Light. C: Wind." */
+function spokenQuestion(question: QuizQuestion): string {
+  return [question.question, ...question.options.map((option, i) => `${optionLetter(i)}: ${option}.`)].join(' ')
+}
+
 export function QuizCard({ questions, onFinished }: QuizProps) {
   const [index, setIndex] = useState(0)
   const [picked, setPicked] = useState<number | null>(null) // for the question on screen
@@ -65,13 +73,29 @@ export function QuizCard({ questions, onFinished }: QuizProps) {
         {question.question}
       </p>
       {picked === null ? (
-        <div className="quiz-options" role="group" aria-labelledby={questionId}>
-          {question.options.map((option, i) => (
-            <button key={i} type="button" onClick={() => pick(i)}>
-              <span className="quiz-letter">{optionLetter(i)}</span> {option}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="quiz-options" role="group" aria-labelledby={questionId}>
+            {question.options.map((option, i) => (
+              <button key={i} type="button" onClick={() => pick(i)}>
+                <span className="quiz-letter">{optionLetter(i)}</span> {option}
+              </button>
+            ))}
+          </div>
+          <div className="offer-actions">
+            <ReadAloudButton speechKey={`quiz-${index}`} text={spokenQuestion(question)} />
+          </div>
+          {/* key: each question starts with nothing heard */}
+          <VoiceReply
+            key={index}
+            kind="quiz"
+            prompt={QUIZ_VOICE_PROMPT}
+            onHeard={(text) => {
+              const option = matchQuizOption(text, question.options)
+              if (option !== null) pick(option)
+              return option !== null
+            }}
+          />
+        </>
       ) : (
         <>
           {/* Words, not only colour: which was right, and which was picked */}

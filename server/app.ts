@@ -20,8 +20,12 @@ const MEDIAPIPE_WASM_DIR = join(
   'wasm',
 )
 const MEDIAPIPE_MODELS_DIR = join(import.meta.dirname, '..', 'vendor', 'mediapipe')
+// Speech to text: the ONNX runtime Transformers.js runs Whisper on, and the model from npm run get-voice-model.
+const ORT_DIR = dirname(createRequire(import.meta.url).resolve('onnxruntime-web'))
+const ORT_FILES = new Set(['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm'])
+const WHISPER_MODELS_DIR = join(import.meta.dirname, '..', 'vendor', 'whisper')
 const JSON_ONLY_METHODS = new Set(['POST', 'PUT', 'DELETE'])
-const NOT_PAGES = ['/api/', '/pdfjs/', '/mediapipe/']
+const NOT_PAGES = ['/api/', '/pdfjs/', '/mediapipe/', '/whisper/']
 
 /**
  * `frontend` serves the app's pages: Vite in development, the built files otherwise. `llm` writes the buddy's
@@ -61,6 +65,16 @@ export function createApp(db: DatabaseSync, frontend?: RequestHandler, llm: Llm 
   app.use('/mediapipe/wasm', express.static(MEDIAPIPE_WASM_DIR))
   app.use('/mediapipe/models', express.static(MEDIAPIPE_MODELS_DIR))
   app.use('/mediapipe', (_req, res) => {
+    res.sendStatus(404)
+  })
+  // Whisper's runtime and model, from here too: Transformers.js would otherwise fetch them from jsDelivr and
+  // Hugging Face. Only the two runtime files it uses, not the rest of that folder. Audio never comes here.
+  app.get('/whisper/ort/:file', (req, res, next) => {
+    if (!ORT_FILES.has(req.params.file)) return next()
+    res.sendFile(join(ORT_DIR, req.params.file))
+  })
+  app.use('/whisper/models', express.static(WHISPER_MODELS_DIR))
+  app.use('/whisper', (_req, res) => {
     res.sendStatus(404)
   })
 

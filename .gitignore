@@ -26,3 +26,6 @@ data/
 *.njsproj
 *.sln
 *.sw?
+
+# The speech model, from npm run get-voice-model
+vendor/whisper/

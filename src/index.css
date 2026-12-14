@@ -776,6 +776,7 @@ a.outline-item {
   flex-direction: column;
   gap: 1rem;
   min-height: 0;
+  overflow-y: auto; /* on a short screen the whole column scrolls, so nothing in it is ever cut off */
 }
 
 .buddy-card,
@@ -978,9 +979,11 @@ dialog .camera-live {
   color: var(--muted);
 }
 
+/* Messages has first claim on the column: it fills what's left, and never shrinks below about 12 lines, so a
+   recap or quiz always has room. A longer one scrolls inside. */
 .messages {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 12rem;
   overflow: auto;
 }
 
@@ -1048,12 +1051,31 @@ dialog .camera-live {
   font-style: italic;
 }
 
-/* Ask your buddy: below Messages, which keeps the room it needs; a long answer scrolls in here instead */
+/* Ask your buddy: below Messages, folded to one button until opened. Open, it takes its own height, and the
+   column scrolls if that's more than fits. */
 .chat {
-  flex: 0 1 auto;
-  max-height: 50%;
-  min-height: 0;
-  overflow: auto;
+  flex: 0 0 auto;
+}
+
+.chat:not(.open) {
+  padding: 0.5rem;
+}
+
+.chat h2 {
+  margin: 0;
+}
+
+.chat.open h2 {
+  margin-bottom: 0.75rem;
+}
+
+.chat-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  font-size: inherit;
+  text-align: left;
 }
 
 .chat p {

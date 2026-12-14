@@ -4,7 +4,7 @@ PagePal is a study companion for students who find it hard to stay focused when 
 
 It is a work in progress. The plan: PagePal sits next to the PDF you are reading, uses your webcam to notice when you drift off or get stuck on a paragraph, and offers a short recap, a simpler explanation or a quick quiz at the right moment. Webcam video is processed in the browser and never leaves your laptop.
 
-So far you can create an account, add PDFs to your library and read them, either as the PDF's own pages or as large plain text. PagePal remembers where you stopped in each PDF. In a study session, your buddy notices tab and app switches, idle time and scrolling back, and, if you turn the camera on, when you look away from the screen or leave it. If you also calibrate your eyes, it notices when they keep going back to the same paragraph. When it notices something, it offers a recap, a simpler explanation or a short quiz, with the reason why; say Yes and it writes one for you from the paragraphs you were reading. You can also type a question under Ask your buddy, and it answers from the page you're reading.
+So far you can create an account, add PDFs to your library and read them, either as the PDF's own pages or as large plain text. PagePal remembers where you stopped in each PDF. In a study session, your buddy notices tab and app switches, idle time and scrolling back, and, if you turn the camera on, when you look away from the screen or leave it. If you also calibrate your eyes, it notices when they keep going back to the same paragraph. When it notices something, it offers a recap, a simpler explanation or a short quiz, with the reason why; say Yes and it writes one for you from the paragraphs you were reading. You can also type a question under Ask your buddy, and it answers from the pages on your screen. The buddy can read its answers and quiz questions aloud, and you can answer it by voice: speak a question, say "yes" or "not now" to an offer, or say A, B or C in a quiz. Every one of these also has a button.
 
 Course project for Human-Computer Interaction (CS-337).
 
@@ -29,6 +29,14 @@ The buddy's recaps, explanations, quizzes and answers to your questions are writ
 2. Copy `.env.example` to `.env` in this folder and put the key after `GROQ_API_KEY=`.
 3. Stop PagePal (Ctrl+C) and run `npm run dev` again. PagePal reads `.env` only when it starts; until there's a key, it says "Buddy answers are off" when it starts.
 
+To talk to the buddy, PagePal needs a speech model on this laptop. Get it once with:
+
+```sh
+npm run get-voice-model
+```
+
+It downloads about 45 MB from Hugging Face into `vendor/whisper/` (git ignores it) and checks that the files are exactly the expected ones. Then reload the page: the Speak and Answer by voice buttons appear. Without it, everything else works and you type and click instead. Read aloud needs no setup, but it only uses voices installed on this laptop (Windows and macOS have some), so in a browser without one, the Read aloud button doesn't show.
+
 `.env` stays on this laptop: git ignores it and the browser can't load it. In a user study, the participant number works well as the username.
 
 Use `localhost` in the address. A page opened at `127.0.0.1` is sent on to `localhost`, because WebGazer, the face tracker the camera uses, shows a warning each time the camera starts anywhere else. PagePal only listens on 127.0.0.1, so other addresses can't connect, and any other host name that points there gets a 403 error.
@@ -48,9 +56,11 @@ npm start
 
 Accounts, PDFs and reading positions are stored in `data/pagepal.db` in this folder. The server only listens on this laptop, so nothing else on the network can reach it.
 
-The buddy is the one part of PagePal that sends anything off this laptop. To write a recap, an explanation or a quiz, PagePal sends Groq the text of the paragraphs it is about and their section titles. To answer a question you type under Ask your buddy, it sends your question with the text of the page you're reading and its section titles. Nothing is sent until you say Yes to an offer or press Ask. It sends nothing else: not your account, not the PDF file, not your session log, and nothing from the camera. Neither PagePal nor Groq keeps that text or Groq's answers by default, but Groq may keep its request logs for up to 30 days when it is fixing a problem with its service or looking into suspected abuse ([Groq: your data](https://console.groq.com/docs/your-data)). Without a Groq key, nothing is sent at all.
+The buddy is the one part of PagePal that sends anything off this laptop. To write a recap, an explanation or a quiz, PagePal sends Groq the text of the paragraphs it is about and their section titles. To answer a question you ask under Ask your buddy, it sends your question with the text of the pages on your screen and their section titles. Nothing is sent until you say Yes to an offer or press Ask. It sends nothing else: not your account, not the PDF file, not your session log, and nothing from the camera. Neither PagePal nor Groq keeps that text or Groq's answers by default, but Groq may keep its request logs for up to 30 days when it is fixing a problem with its service or looking into suspected abuse ([Groq: your data](https://console.groq.com/docs/your-data)). Without a Groq key, nothing is sent at all.
 
 A study session (from Start session to End session) keeps a log in the same account: each change of state with its reason (for example "On another tab or app for 10 seconds"), what the buddy offered and why, your answer to each offer, your score on each quiz you finish, the time of each question you ask your buddy, and when you paused and resumed. It stays in your account on this laptop. It never includes the paragraphs of your PDF, your questions, the buddy's recaps, explanations, quiz questions or answers, or any video, picture or face measurement from the camera, though a reason can say that you turned away from the screen, were out of the camera's view or went back to the same part with your eyes, and a section's title can appear in the reason for a quiz offer.
+
+Your voice stays in the browser. When you press Speak or Answer by voice, PagePal records from the microphone only until you stop talking, turns the recording into text in the browser with Whisper, a speech model that runs on this laptop, and then throws the recording away. The recording is never saved or sent anywhere, not even to the PagePal server on this laptop, and the microphone is switched off as soon as it stops. Only the words come out of it: a spoken question goes into the question box for you to check, and is sent to Groq like a typed one only when you press Ask; "yes", "not now" or a quiz answer works the buttons and is never sent. Read aloud uses only voices that run on this laptop; Chrome's online "Google" voices, which send the text to Google, are never used.
 
 The camera is off unless you turn it on. The first time you start a session, PagePal asks whether to use it, and this browser remembers the answer for your account. Its video is processed in the browser to tell whether you are facing the screen, and is never recorded, saved or sent anywhere, not even to the PagePal server on this laptop. You can turn it on or off at any time under Studying with you, on the right of the reader.
 

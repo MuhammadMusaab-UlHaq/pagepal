@@ -1,9 +1,11 @@
 import { useState, type RefObject } from 'react'
 import type { SessionOffer } from '../attention/session.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
-import { AFTER_YES, offerAsk, offerTime, writingText, type BuddyAnswer } from './offerText.ts'
+import { matchOfferReply } from '../voice/voiceReplies.ts'
+import { AFTER_YES, OFFER_VOICE_PROMPT, offerAsk, offerTime, writingText, type BuddyAnswer } from './offerText.ts'
 import { QuizCard } from './QuizCard.tsx'
 import { ReadAloudButton } from './ReadAloudButton.tsx'
+import { VoiceReply } from './VoiceReply.tsx'
 
 interface OfferProps {
   offer: SessionOffer
@@ -12,7 +14,7 @@ interface OfferProps {
   onNotNow: () => void
 }
 
-/** The buddy's offer: the ask, Yes or Not now, then why now. */
+/** The buddy's offer: the ask, Yes or Not now (by button or by voice), then why now. */
 export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
   const { whyNow, at } = offer.intervention
   return (
@@ -31,6 +33,16 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
           Not now
         </button>
       </div>
+      <VoiceReply
+        kind="offer"
+        prompt={OFFER_VOICE_PROMPT}
+        onHeard={(text) => {
+          const reply = matchOfferReply(text)
+          if (reply === 'yes') onYes()
+          if (reply === 'notNow') onNotNow()
+          return reply !== null
+        }}
+      />
       <dl className="why-now">
         <dt>What I noticed</dt>
         <dd>{whyNow.detected}</dd>
