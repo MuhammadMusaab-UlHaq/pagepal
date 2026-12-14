@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, UNREACHABLE_MESSAGE } from '../api.ts'
-import { buddyTrouble, optionLetter, quizFeedback, quizScoreText } from './offerText.ts'
+import { buddyTrouble, chatAbout, chatNoText, optionLetter, quizFeedback, quizScoreText } from './offerText.ts'
 
 describe('buddyTrouble', () => {
   it('says the buddy is off, with nothing to retry', () => {
@@ -8,6 +8,11 @@ describe('buddyTrouble', () => {
       text: "Your buddy can't write a recap on this laptop, because its answers are switched off. You can keep reading as usual.",
       canRetry: false,
     })
+  })
+
+  it('uses "an" where the answer needs it', () => {
+    expect(buddyTrouble(new ApiError(503, 'buddyOff'), 'explain').text).toMatch(/^Your buddy can't write an explanation /)
+    expect(buddyTrouble(new ApiError(503, 'buddyOff'), 'chat').text).toMatch(/^Your buddy can't write an answer /)
   })
 
   it('offers Try again for a busy, slow or failed buddy, naming what it was writing', () => {
@@ -26,6 +31,21 @@ describe('buddyTrouble', () => {
 
   it('treats anything unexpected as a failure worth retrying', () => {
     expect(buddyTrouble(new TypeError('boom'), 'recap')).toEqual({ text: 'Something went wrong while writing your recap. Try again?', canRetry: true })
+  })
+})
+
+describe('chat words', () => {
+  it('names the pages read', () => {
+    expect(chatAbout([3])).toBe('About page 3')
+    expect(chatAbout([3, 4])).toBe('About pages 3–4')
+    expect(chatAbout([3, 4, 5])).toBe('About pages 3–5')
+    expect(chatAbout([2, 5])).toBe('About pages 2 and 5')
+    expect(chatAbout([1, 2, 5])).toBe('About pages 1, 2 and 5')
+  })
+
+  it('names the pages with no text, with nothing to retry', () => {
+    expect(chatNoText([3])).toEqual({ text: "There's no text on page 3 for your buddy to read. Go to a page with text and ask again.", canRetry: false })
+    expect(chatNoText([])).toMatchObject({ text: expect.stringMatching(/^There's no text where you are /) })
   })
 })
 

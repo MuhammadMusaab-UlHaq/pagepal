@@ -1,7 +1,7 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ApiError, getDoc, getDocFile, getExplanation, getQuiz, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
+import { ApiError, askAboutText, getDoc, getDocFile, getExplanation, getQuiz, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
 import {
   locateParagraphInLayout,
   type ParagraphRect,
@@ -14,11 +14,13 @@ import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
+import type { ChatTurn } from '../reader/ChatBox.tsx'
+import { chatPages, chatParagraphIds } from '../reader/chatContext.ts'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
 import { GazeDebugOverlay } from '../reader/GazeDebugOverlay.tsx'
 import { OutlinePanel, type OutlineItem } from '../reader/OutlinePanel.tsx'
-import { buddyTrouble, type BuddyAnswer } from '../reader/offerText.ts'
+import { buddyTrouble, chatNoText, type BuddyAnswer } from '../reader/offerText.ts'
 import { PdfView } from '../reader/PdfView.tsx'
 import { savePositionNow, savePositionSoon } from '../reader/positionSaver.ts'
 import { SessionControls } from '../reader/SessionControls.tsx'
@@ -205,6 +207,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [answer, setAnswer] = useState<BuddyAnswer | null>(null) // the buddy's answer to `accepted`
   const answerRequest = useRef<AbortController | null>(null) // the Groq call in flight, if any
   const [notNow, setNotNow] = useState<InterventionKind | null>(null) // until the next offer or a change of session
+  const [chat, setChat] = useState<ChatTurn | null>(null) // the chat question and its answer, until Clear or the next
+  const chatRequest = useRef<AbortController | null>(null) // the chat call in flight, if any
+  const lastChat = useRef<ChatAsk | null>(null) // for Try again: the same question about the same text
   const sessionNow = useSession()
   const readerGone = useRef(new AbortController()) // aborted when the reader closes
   const lastLocation = useRef(pdfStart) // the PDF view's latest place, carried into Text view
@@ -629,6 +634,58 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     setAnswer(null)
   }
 
+  /**
+   * A chat question is about the pages with text on screen, worked out when Ask is pressed, so they never change
+   * under an answer. Only the time is logged.
+   */
+  function askChat(question: string) {
+    const onScreenIds = onScreenParagraphIds()
+    const pages = chatPages(doc.sections, onScreenIds, reportedParagraphId.current ?? null, view === 'pdf' ? pageNumber : null)
+    const ask = { question, pages, paragraphIds: chatParagraphIds(doc.sections, pages, onScreenIds) }
+    lastChat.current = ask
+    if (ask.paragraphIds.length > 0) session.chatAsked()
+    writeChat(ask)
+  }
+
+  /** Asks Groq, from Ask or Try again only, like writeAnswer(). A new question stops the one before. */
+  function writeChat({ question, pages, paragraphIds }: ChatAsk) {
+    chatRequest.current?.abort()
+    chatRequest.current = null
+    if (paragraphIds.length === 0) {
+      setChat({ question, pages, answer: { status: 'failed', trouble: chatNoText(pages) } })
+      return
+    }
+    const request = new AbortController()
+    chatRequest.current = request
+    const signal = AbortSignal.any([request.signal, readerGone.current.signal])
+    setChat({ question, pages, answer: { status: 'writing' } })
+    askAboutText({ docId: doc.id, paragraphIds }, question, signal).then(
+      (text) => {
+        if (!signal.aborted) setChat({ question, pages, answer: { status: 'done', text } })
+      },
+      (error: unknown) => {
+        // After a 401, App shows the sign-in screen instead.
+        if (!signal.aborted) setChat({ question, pages, answer: { status: 'failed', trouble: buddyTrouble(error, 'chat') } })
+      },
+    )
+  }
+
+  /** The paragraphs showing in the view now, from the same layout the camera's gaze uses; empty before it shows. */
+  function onScreenParagraphIds(): string[] {
+    const layout =
+      view === 'text'
+        ? textViewRef.current && textViewportLayout(textViewRef.current)
+        : pagesRef.current && controls && pdfViewportLayout(pagesRef.current, controls, doc.sections)
+    return layout ? layout.paragraphs.map((paragraph) => paragraph.id) : []
+  }
+
+  function clearChat() {
+    chatRequest.current?.abort()
+    chatRequest.current = null
+    lastChat.current = null
+    setChat(null)
+  }
+
   function currentPlace(): Place | null {
     if (view === 'pdf') return lastLocation.current && { view: 'pdf', location: lastLocation.current }
     return lastParagraphId.current === null ? null : { view: 'text', paragraphId: lastParagraphId.current }
@@ -786,6 +843,10 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         onCloseAccepted={closeAccepted}
         undoButtonRef={undoButtonRef}
         onUndoEnd={undoEnd}
+        chat={chat}
+        onAsk={askChat}
+        onRetryChat={() => lastChat.current && writeChat(lastChat.current)}
+        onClearChat={clearChat}
       />
       {cameraDialogStep !== null && (
         <CameraDialog
@@ -855,4 +916,11 @@ function pdfViewportLayout(
 function backLabel(backPlace: BackPlace | undefined): string | null {
   if (!backPlace) return null
   return backPlace.pageNumber === null ? 'Back to your place' : `Back to page ${backPlace.pageNumber}`
+}
+
+/** What a chat question was asked about, kept for Try again. */
+interface ChatAsk {
+  question: string
+  pages: number[]
+  paragraphIds: string[]
 }

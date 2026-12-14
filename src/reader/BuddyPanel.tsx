@@ -5,6 +5,7 @@ import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStat
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
+import { ChatBox, type ChatTurn } from './ChatBox.tsx'
 import { AcceptedOfferCard, OfferCard } from './OfferCard.tsx'
 import { notNowText, offerAsk, type BuddyAnswer } from './offerText.ts'
 
@@ -48,9 +49,13 @@ interface BuddyPanelProps {
   onCloseAccepted: () => void
   undoButtonRef: RefObject<HTMLButtonElement | null>
   onUndoEnd: () => void
+  chat: ChatTurn | null // the question asked in chat and its answer, until Clear or the next question
+  onAsk: (question: string) => void
+  onRetryChat: () => void
+  onClearChat: () => void
 }
 
-/** The right column: the buddy on top, then Messages. Text only for now, and nothing in it moves. */
+/** The right column: the buddy on top, then Messages, then the chat box. Text only for now, and nothing in it moves. */
 export function BuddyPanel({
   hasText,
   sections,
@@ -81,6 +86,10 @@ export function BuddyPanel({
   onCloseAccepted,
   undoButtonRef,
   onUndoEnd,
+  chat,
+  onAsk,
+  onRetryChat,
+  onClearChat,
 }: BuddyPanelProps) {
   const messagesRef = useRef<HTMLElement>(null)
   const messagesHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -184,7 +193,7 @@ export function BuddyPanel({
         if (otherPausedMinutes !== null) {
           return `You have a paused session on another PDF (${together(otherPausedMinutes)}). Starting a session here ends that one.`
         }
-        return "Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop. Only when you say Yes to an offer does PagePal send the paragraphs it's about to Groq, an online AI service, to write the answer."
+        return "Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop. Only when you say Yes to an offer, or ask your buddy a question, does PagePal send the text it's about to Groq, an online AI service, to write the answer."
       case 'running':
         return 'Nothing yet. When your buddy has a suggestion, it will show here with the reason why.'
       case 'paused':
@@ -241,6 +250,7 @@ export function BuddyPanel({
           {status === 'running' && camera === 'failed' && <p className="notice">{CAMERA_FAILED}</p>}
         </div>
       </section>
+      {hasText && <ChatBox turn={chat} onAsk={onAsk} onRetry={onRetryChat} onClear={onClearChat} />}
       {/* Heard, not seen. Filled from code: see announce() */}
       <p ref={offerNewsRef} className="visually-hidden" role="status" />
       <p ref={sessionNewsRef} className="visually-hidden" role="status" />

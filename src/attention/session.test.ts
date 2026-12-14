@@ -337,6 +337,24 @@ describe('quiz scores', () => {
   })
 })
 
+describe('chat questions', () => {
+  it('logs only the time a question was asked', async () => {
+    await startSession()
+    session.chatAsked()
+    await wait(30)
+    expect(logged()).toContainEqual({ type: 'chatAsked', at: expect.any(Number) })
+  })
+
+  it("doesn't log a question once the session has ended, or with no session", async () => {
+    session.chatAsked()
+    await startSession()
+    await session.end()
+    session.chatAsked()
+    await wait(30)
+    expect(loggedTypes()).not.toContain('chatAsked')
+  })
+})
+
 describe('ending with End session, which can be undone', () => {
   function sessionEndedCount() {
     return loggedTypes().filter((type) => type === 'sessionEnded').length

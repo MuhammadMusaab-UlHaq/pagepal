@@ -3,6 +3,7 @@ import type { SessionOffer } from '../attention/session.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { AFTER_YES, offerAsk, offerTime, writingText, type BuddyAnswer } from './offerText.ts'
 import { QuizCard } from './QuizCard.tsx'
+import { ReadAloudButton } from './ReadAloudButton.tsx'
 
 interface OfferProps {
   offer: SessionOffer
@@ -81,6 +82,7 @@ export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onQuizFi
         />
       )}
       <div className="offer-actions">
+        {answer?.status === 'done' && <ReadAloudButton speechKey={`${kind}-${at}`} text={answer.text} />}
         {answer?.status === 'failed' && answer.trouble.canRetry && (
           <button type="button" onClick={onRetry}>
             Try again

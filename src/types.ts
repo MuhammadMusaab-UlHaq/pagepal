@@ -123,6 +123,7 @@ export type SessionEvent =
   | { type: 'interventionOffered'; at: EpochMs; intervention: Intervention }
   | { type: 'interventionAnswered'; at: EpochMs; interventionId: string; response: InterventionResponse }
   | { type: 'quizAnswered'; at: EpochMs; interventionId: string; correct: number; total: number }
+  | { type: 'chatAsked'; at: EpochMs } // the time only: never the question or the answer
   | { type: 'paused'; at: EpochMs }
   | { type: 'resumed'; at: EpochMs }
   | { type: 'sessionEnded'; at: EpochMs }

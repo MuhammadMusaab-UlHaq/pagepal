@@ -113,6 +113,7 @@ describe('study sessions', { timeout: 30_000 }, () => {
       { type: 'paused', at: T0 + 4000 },
       { type: 'resumed', at: T0 + 5000 },
       { type: 'quizAnswered', at: T0 + 6000, interventionId: 'offer-2', correct: 2, total: 3 },
+      { type: 'chatAsked', at: T0 + 6500 },
     ]
     expect((await sendEvents(cookie, id, more)).status).toBe(204)
     expect((await openSession(cookie))?.events).toEqual([started?.events[0], ...events, ...more])
@@ -198,6 +199,14 @@ describe('study sessions', { timeout: 30_000 }, () => {
     }
     expect((await sendEvents(cookie, id, [withExtras])).status).toBe(204)
     expect((await openSession(cookie))?.events[1]).toEqual({ type: 'interventionOffered', at: T0, intervention: OFFER })
+  })
+
+  it('never stores a chat question or answer, only when it was asked', async () => {
+    const cookie = await signUp('student9')
+    const id = await startSession(cookie, await addDoc(cookie))
+    const withText = { type: 'chatAsked', at: T0, question: 'What is a cell?', answer: 'A small unit.' }
+    expect((await sendEvents(cookie, id, [withText])).status).toBe(204)
+    expect((await openSession(cookie))?.events[1]).toEqual({ type: 'chatAsked', at: T0 })
   })
 
   it("keeps a session's log when its PDF is removed", async () => {

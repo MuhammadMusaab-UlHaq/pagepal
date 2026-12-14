@@ -35,7 +35,10 @@ const PAGE_NUMBER_PATTERNS = [
 ]
 // "2", "2.", "2.1", "IV." or "A." before a heading, which outline titles often leave out or add.
 const SECTION_NUMBER = /^(\d+(\.\d+)*\.?|[ivxlcdm]+\.|[a-z]\.)\s*/i
-const LIST_MARKER = /^([•◦▪‣–—*\uF0B7-]|\d{1,2}[.)]|[a-z]\))\s/ // \uF0B7: the bullet in Symbol-font lists
+// Bullets as Word, Google Docs and slide tools write them. The \uF0xx ones are Symbol and Wingdings glyphs, which
+// pdf.js gives as private-use characters: \uF0B7 •, \uF0A7 ▪, \uF06E ■, \uF076 ❖, \uF0D8 ➢, \uF0FC ✓.
+const LIST_MARKER =
+  /^([•◦▪‣∙●○■□◆◇►▸➢➤❖✓✔–—*\uF0B7\uF0A7\uF06E\uF076\uF0D8\uF0FC-]|\d{1,2}[.)]|[a-z]\))\s/
 const SENTENCE_END = /[.!?:…]["'”’)\]]*$/
 const WORD_SPLIT_AT_END = /\p{L}[-\u00AD\u2010]$/u
 const HYPHEN_AT_END = /[-\u00AD\u2010]$/

@@ -394,6 +394,13 @@ export function quizAnswered(offerId: string, correct: number, total: number): v
   log({ type: 'quizAnswered', at: Date.now(), interventionId: offerId, correct, total })
 }
 
+/** The student asked the buddy a question in chat. Only the time is logged, never the question or the answer. */
+export function chatAsked(): void {
+  // The server refuses events after the session's end.
+  if (!current || current.status === 'ended') return
+  log({ type: 'chatAsked', at: Date.now() })
+}
+
 /**
  * The reader's current paragraph (on the reading line) changed; null when there is none. Call it once when a
  * doc opens too. `jump`: deliberate navigation (outline, search, links, page box, zoom, view switch), which

@@ -176,6 +176,7 @@ function readEvent(value: unknown): SessionEvent | null {
       }
       return { type: 'quizAnswered', at, interventionId, correct, total }
     }
+    case 'chatAsked':
     case 'paused':
     case 'resumed':
     case 'sessionEnded':

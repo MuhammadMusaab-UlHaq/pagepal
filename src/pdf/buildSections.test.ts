@@ -159,6 +159,12 @@ describe('buildSections', () => {
     ])
   })
 
+  it('starts a paragraph at other common bullets too, so a list is never run together', () => {
+    const bullets = ['●', '○', '■', '◆', '►', '➢', '❖', '✓', '', '']
+    const sections = build([bullets.map((bullet, i) => run(`${bullet} Item ${i + 1}.`, 700 - i * 16))])
+    expect(paragraphTexts(sections)).toEqual(bullets.map((bullet, i) => `${bullet} Item ${i + 1}.`))
+  })
+
   it('does not take a year at the start of a line for a numbered list marker', () => {
     const sections = build([
       [

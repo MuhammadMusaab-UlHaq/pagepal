@@ -50,6 +50,14 @@ const ANSWER_NOUNS: Record<BuddyAnswerKind, string> = {
   chat: 'answer',
 }
 
+// With its article, as "an explanation" and "an answer" need one of their own.
+const A_NOUN: Record<BuddyAnswerKind, string> = {
+  recap: 'a recap',
+  explain: 'an explanation',
+  quiz: 'a quiz',
+  chat: 'an answer',
+}
+
 /** The buddy's answer after Yes, as the card shows it. */
 export type BuddyAnswer =
   | { status: 'writing' }
@@ -95,7 +103,7 @@ export function buddyTrouble(error: unknown, kind: BuddyAnswerKind): BuddyTroubl
   const code = error instanceof ApiError ? error.code : 'unknown'
   switch (code) {
     case 'buddyOff':
-      return { text: `Your buddy can't write a ${noun} on this laptop, because its answers are switched off. You can keep reading as usual.`, canRetry: false }
+      return { text: `Your buddy can't write ${A_NOUN[kind]} on this laptop, because its answers are switched off. You can keep reading as usual.`, canRetry: false }
     case 'buddyBusy':
       return { text: 'Your buddy has had a lot of requests in the last minute. Try again in a minute.', canRetry: true }
     case 'buddyTimeout':
@@ -107,6 +115,29 @@ export function buddyTrouble(error: unknown, kind: BuddyAnswerKind): BuddyTroubl
     default:
       return { text: `Something went wrong while writing your ${noun}. Try again?`, canRetry: true }
   }
+}
+
+/** Under the chat box, before anything is asked: what it's for and what leaves the laptop. */
+export const CHAT_HINT =
+  "Ask about what's on your screen. Your question and the text of the pages it's on go to Groq, an online AI service, to write the answer. Press Enter to ask, or Shift+Enter for a new line."
+
+/** Above the answer: which pages the buddy read for it, in order. "page 3", "pages 3–4", "pages 2 and 5". */
+export function chatAbout(pages: readonly number[]): string {
+  return `About ${pageList(pages)}`
+}
+
+/** No text where the student is (a page of figures, or a scan), so nothing was sent. */
+export function chatNoText(pages: readonly number[]): BuddyTrouble {
+  const where = pages.length === 0 ? 'where you are' : `on ${pageList(pages)}`
+  return { text: `There's no text ${where} for your buddy to read. Go to a page with text and ask again.`, canRetry: false }
+}
+
+function pageList(pages: readonly number[]): string {
+  if (pages.length === 1) return `page ${pages[0]}`
+  const first = pages[0]
+  const last = pages[pages.length - 1]
+  if (last - first === pages.length - 1) return `pages ${first}–${last}`
+  return `pages ${pages.slice(0, -1).join(', ')} and ${last}`
 }
 
 /** When an offer was made, in the browser's short time format ("14:32"). */
