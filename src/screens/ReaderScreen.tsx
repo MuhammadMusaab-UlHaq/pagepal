@@ -1,7 +1,17 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { ApiError, askAboutText, getDoc, getDocFile, getExplanation, getQuiz, getRecap, UNREACHABLE_MESSAGE } from '../api.ts'
+import {
+  ApiError,
+  askAboutText,
+  getDoc,
+  getDocFile,
+  getExplanation,
+  getQuiz,
+  getRecap,
+  listStudySessions,
+  UNREACHABLE_MESSAGE,
+} from '../api.ts'
 import {
   locateParagraphInLayout,
   type ParagraphRect,
@@ -27,7 +37,7 @@ import { SessionControls } from '../reader/SessionControls.tsx'
 import { TextView, type TextStart } from '../reader/TextView.tsx'
 import { useSession } from '../reader/useSession.ts'
 import { placeToReturnTo, type Place, type ViewSwitch } from '../reader/viewSwitch.ts'
-import { LIBRARY_PATH, navigate } from '../router.ts'
+import { LIBRARY_PATH, navigate, summaryPath } from '../router.ts'
 import type { Box, Intervention, InterventionKind, Paragraph, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
 
 /**
@@ -199,6 +209,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [backStack, setBackStack] = useState<BackPlace[]>([]) // where each jump in this view started, latest last
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
+  const [summaryFailing, setSummaryFailing] = useState(false)
   const [cameraDialogStep, setCameraDialogStep] = useState<CameraDialogStep | null>(null)
   const [cameraDialogFromStart, setCameraDialogFromStart] = useState(false)
   const openedFromCheck = useRef(false)
@@ -679,6 +690,21 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     return layout ? layout.paragraphs.map((paragraph) => paragraph.id) : []
   }
 
+  /**
+   * Makes the end final (as leaving the PDF would) and waits for the log to reach the server, then opens the
+   * summary of this PDF's newest session: the one just ended.
+   */
+  async function seeSummary() {
+    setSummaryFailing(false)
+    await session.end()
+    try {
+      const [newest] = await listStudySessions(doc.id)
+      if (newest) navigate(summaryPath(newest.id))
+    } catch {
+      setSummaryFailing(true) // after a 401, App shows the sign-in screen instead
+    }
+  }
+
   function clearChat() {
     chatRequest.current?.abort()
     chatRequest.current = null
@@ -847,6 +873,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         onAsk={askChat}
         onRetryChat={() => lastChat.current && writeChat(lastChat.current)}
         onClearChat={clearChat}
+        onSeeSummary={() => void seeSummary()}
+        summaryFailing={summaryFailing}
       />
       {cameraDialogStep !== null && (
         <CameraDialog

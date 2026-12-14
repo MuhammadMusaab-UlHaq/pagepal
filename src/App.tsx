@@ -6,6 +6,7 @@ import { savePositionNow } from './reader/positionSaver.ts'
 import { LIBRARY_PATH, navigate, routeFromPath, SIGN_IN_PATH, usePath } from './router.ts'
 import { LibraryScreen } from './screens/LibraryScreen.tsx'
 import { ReaderScreen } from './screens/ReaderScreen.tsx'
+import { SummaryScreen } from './screens/SummaryScreen.tsx'
 import { SignInScreen } from './screens/SignInScreen.tsx'
 
 const SIGNED_OUT_NOTICE = "You've been signed out. Sign in again to carry on."
@@ -89,10 +90,12 @@ function App() {
   const readingDocId = route?.name === 'reader' ? route.docId : null
   return (
     <AppShell username={auth.username} readingDocId={readingDocId} onSignOut={signOutNow}>
-      {readingDocId === null ? (
-        <LibraryScreen username={auth.username} />
-      ) : (
+      {readingDocId !== null ? (
         <ReaderScreen key={readingDocId} docId={readingDocId} />
+      ) : route?.name === 'summary' ? (
+        <SummaryScreen key={route.sessionId} sessionId={route.sessionId} />
+      ) : (
+        <LibraryScreen username={auth.username} />
       )}
     </AppShell>
   )

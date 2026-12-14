@@ -1,22 +1,34 @@
 // The app's addresses, kept in the browser's history so Back and Forward work. No router package.
 import { useSyncExternalStore, type MouseEvent } from 'react'
 
-export type Route = { name: 'signIn' } | { name: 'library' } | { name: 'reader'; docId: string }
+export type Route =
+  | { name: 'signIn' }
+  | { name: 'library' }
+  | { name: 'reader'; docId: string }
+  | { name: 'summary'; sessionId: string }
 
 export const SIGN_IN_PATH = '/sign-in'
 export const LIBRARY_PATH = '/'
 const READER_PATH = /^\/read\/([^/]+)$/
+const SUMMARY_PATH = /^\/sessions\/([^/]+)$/
 
 export function readerPath(docId: string): string {
   return `/read/${docId}`
+}
+
+/** A study session's summary. */
+export function summaryPath(sessionId: string): string {
+  return `/sessions/${sessionId}`
 }
 
 /** Null for an address the app doesn't have. */
 export function routeFromPath(path: string): Route | null {
   if (path === SIGN_IN_PATH) return { name: 'signIn' }
   if (path === LIBRARY_PATH) return { name: 'library' }
-  const match = READER_PATH.exec(path)
-  return match ? { name: 'reader', docId: match[1] } : null
+  const reader = READER_PATH.exec(path)
+  if (reader) return { name: 'reader', docId: reader[1] }
+  const summary = SUMMARY_PATH.exec(path)
+  return summary ? { name: 'summary', sessionId: summary[1] } : null
 }
 
 /** Pushes a history entry, or with `replace` swaps the current one, so Back skips it. */

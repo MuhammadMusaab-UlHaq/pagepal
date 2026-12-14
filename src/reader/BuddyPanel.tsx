@@ -53,6 +53,8 @@ interface BuddyPanelProps {
   onAsk: (question: string) => void
   onRetryChat: () => void
   onClearChat: () => void
+  onSeeSummary: () => void // after End session: opens the summary of the session just ended
+  summaryFailing: boolean
 }
 
 /** The right column: the buddy on top, then Messages, then the chat box. Text only for now, and nothing in it moves. */
@@ -90,6 +92,8 @@ export function BuddyPanel({
   onAsk,
   onRetryChat,
   onClearChat,
+  onSeeSummary,
+  summaryFailing,
 }: BuddyPanelProps) {
   const messagesRef = useRef<HTMLElement>(null)
   const messagesHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -138,6 +142,13 @@ export function BuddyPanel({
     if (hadFocus) nextFocus()?.focus()
   }
 
+  // Seeing the summary makes the end final, as leaving the PDF does, so the summary has the whole session.
+  const summaryButton = (
+    <button type="button" onClick={onSeeSummary}>
+      See your session summary
+    </button>
+  )
+
   function messagesBody() {
     if (offer) {
       return (
@@ -174,11 +185,17 @@ export function BuddyPanel({
             <button ref={undoButtonRef} type="button" aria-describedby="session-ended" onClick={onUndoEnd}>
               Undo end session
             </button>
+            {summaryButton}
           </div>
         </>
       )
     }
-    return <p>{noOfferText()}</p>
+    return (
+      <>
+        <p>{noOfferText()}</p>
+        {status === 'ended' && <div className="offer-actions">{summaryButton}</div>}
+      </>
+    )
   }
 
   function noOfferText(): string {
@@ -238,6 +255,12 @@ export function BuddyPanel({
             <p className="notice">
               PagePal on this laptop isn't responding, so this session isn't being saved. Check that it's still
               running.
+            </p>
+          )}
+          {summaryFailing && (
+            <p className="notice">
+              PagePal on this laptop isn't responding, so the summary can't open. Check that it's still running, then
+              try again.
             </p>
           )}
           {startFailing && (

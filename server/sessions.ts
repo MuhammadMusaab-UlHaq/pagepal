@@ -107,7 +107,60 @@ export function sessionsRouter(db: DatabaseSync): Router {
     res.json({ session })
   })
 
+  // The account's sessions, newest first, for the session summaries: optionally only those on one PDF.
+  router.get('/', (req, res) => {
+    const userId = currentUser(res).id
+    const docId = req.query.docId
+    if (docId !== undefined && (typeof docId !== 'string' || docId.length < 1 || docId.length > MAX_ID_CHARS)) {
+      res.status(400).json({ error: 'badRequest' })
+      return
+    }
+    const rows = (
+      docId === undefined
+        ? db
+            .prepare(
+              `SELECT id, doc_id, started_at, ended_at FROM study_sessions WHERE user_id = ?
+               ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+            )
+            .all(userId, MAX_LISTED_SESSIONS)
+        : db
+            .prepare(
+              `SELECT id, doc_id, started_at, ended_at FROM study_sessions WHERE user_id = ? AND doc_id = ?
+               ORDER BY started_at DESC, rowid DESC LIMIT ?`,
+            )
+            .all(userId, docId, MAX_LISTED_SESSIONS)
+    ) as unknown as ListedRow[]
+    res.json({ sessions: rows.map(listed) })
+  })
+
+  // One session with its whole log, for its summary. Ended or still open.
+  router.get('/:id', (req, res) => {
+    const userId = currentUser(res).id
+    const row = db
+      .prepare('SELECT id, doc_id, started_at, ended_at FROM study_sessions WHERE id = ? AND user_id = ?')
+      .get(req.params.id, userId) as ListedRow | undefined
+    if (!row) return notFound(res)
+    const events = db
+      .prepare('SELECT event FROM session_events WHERE session_id = ? ORDER BY seq')
+      .all(row.id) as unknown as { event: string }[]
+    res.json({ session: { ...listed(row), events: events.map((e) => JSON.parse(e.event)) } })
+  })
+
   return router
+}
+
+// A study's worth for one participant, with room to spare; the list is only for picking one to look at.
+const MAX_LISTED_SESSIONS = 200
+
+interface ListedRow {
+  id: string
+  doc_id: string | null
+  started_at: number
+  ended_at: number | null
+}
+
+function listed(row: ListedRow) {
+  return { id: row.id, docId: row.doc_id, startedAt: row.started_at, endedAt: row.ended_at }
 }
 
 function notFound(res: Response): void {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { accountSignal, askAboutText, getMe, getQuiz, getRecap, listDocs, signOut } from './api.ts'
+import { accountSignal, askAboutText, getMe, getQuiz, getRecap, getStudySession, listDocs, listStudySessions, signOut } from './api.ts'
 
 /** The server gives every request this answer. */
 function serverAnswers(status: 204 | 401) {
@@ -91,5 +91,30 @@ describe('buddy calls', () => {
     await signOut()
     expect(accountGone.aborted).toBe(true)
     await expect(signedOut).rejects.toMatchObject({ code: 'unreachable' })
+  })
+})
+
+describe('session summaries', () => {
+  function serverSends(body: unknown) {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('lists sessions, all or for one PDF, with its id made safe for the address', async () => {
+    const fetchMock = serverSends({ sessions: [] })
+    expect(await listStudySessions()).toEqual([])
+    await listStudySessions('a b&c')
+    expect(fetchMock.mock.calls.map((call) => (call as unknown as [string])[0])).toEqual([
+      '/api/sessions',
+      '/api/sessions?docId=a%20b%26c',
+    ])
+  })
+
+  it('gets one session with its log', async () => {
+    const session = { id: 's1', docId: 'd1', startedAt: 1, endedAt: 2, events: [] }
+    const fetchMock = serverSends({ session })
+    expect(await getStudySession('s1')).toEqual(session)
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/sessions/s1')
   })
 })

@@ -166,6 +166,31 @@ export async function getOpenStudySession(): Promise<OpenSession | null> {
   return (await callJson<{ session: OpenSession | null }>('/api/sessions/open', { signal: accountSignal() })).session
 }
 
+/** A study session as listed for its summary: ended, or still open (endedAt null). docId is null once its PDF was removed. */
+export interface ListedSession {
+  id: string
+  docId: string | null
+  startedAt: EpochMs
+  endedAt: EpochMs | null
+}
+
+/** A session with its whole log, for its summary. */
+export interface SessionLog extends ListedSession {
+  events: SessionEvent[]
+}
+
+/** The account's study sessions, newest first; only those on `docId` when given. */
+export async function listStudySessions(docId?: string): Promise<ListedSession[]> {
+  const path = docId === undefined ? '/api/sessions' : `/api/sessions?docId=${encodeURIComponent(docId)}`
+  return (await callJson<{ sessions: ListedSession[] }>(path, { signal: accountSignal() })).sessions
+}
+
+/** One session and its log. Another account's session is "not found", as a missing one is. */
+export async function getStudySession(id: string, signal?: AbortSignal): Promise<SessionLog> {
+  const signals = signal ? AbortSignal.any([signal, accountSignal()]) : accountSignal()
+  return (await callJson<{ session: SessionLog }>(`/api/sessions/${encodeURIComponent(id)}`, { signal: signals })).session
+}
+
 /**
  * Adds events to a session's log. `keepalive` lets the request finish when it is sent as the page closes;
  * browsers allow it only for bodies up to 64 KiB, so it is for that case alone.

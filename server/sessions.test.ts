@@ -209,6 +209,53 @@ describe('study sessions', { timeout: 30_000 }, () => {
     expect((await openSession(cookie))?.events[1]).toEqual({ type: 'chatAsked', at: T0 })
   })
 
+  it("lists the account's sessions newest first, all or for one PDF, and gives back a whole log", async () => {
+    const cookie = await signUp('student10')
+    const firstDoc = await addDoc(cookie)
+    const secondDoc = await addDoc(cookie)
+    const first = await startSession(cookie, firstDoc)
+    expect((await sendEvents(cookie, first, [{ type: 'chatAsked', at: T0 + 1000 }, { type: 'sessionEnded', at: T0 + 2000 }])).status).toBe(204)
+    const second = await startSession(cookie, secondDoc) // still open
+
+    const all = await api('GET', '/api/sessions', { cookie })
+    expect(all.status).toBe(200)
+    expect(await all.json()).toEqual({
+      sessions: [
+        { id: second, docId: secondDoc, startedAt: expect.any(Number), endedAt: null },
+        { id: first, docId: firstDoc, startedAt: expect.any(Number), endedAt: T0 + 2000 },
+      ],
+    })
+    const onFirst = (await (await api('GET', `/api/sessions?docId=${firstDoc}`, { cookie })).json()) as { sessions: { id: string }[] }
+    expect(onFirst.sessions.map((session) => session.id)).toEqual([first])
+
+    const log = await api('GET', `/api/sessions/${first}`, { cookie })
+    expect(log.status).toBe(200)
+    expect(await log.json()).toEqual({
+      session: {
+        id: first,
+        docId: firstDoc,
+        startedAt: expect.any(Number),
+        endedAt: T0 + 2000,
+        events: [
+          { type: 'sessionStarted', at: expect.any(Number), docId: firstDoc },
+          { type: 'chatAsked', at: T0 + 1000 },
+          { type: 'sessionEnded', at: T0 + 2000 },
+        ],
+      },
+    })
+    await expectError(await api('GET', `/api/sessions?docId=${'x'.repeat(101)}`, { cookie }), 400, 'badRequest')
+  })
+
+  it("never shows another account's sessions, and needs a sign-in", async () => {
+    const owner = await signUp('student11')
+    const id = await startSession(owner, await addDoc(owner))
+    const other = await signUp('student12')
+    await expectError(await api('GET', `/api/sessions/${id}`, { cookie: other }), 404, 'notFound')
+    expect(await (await api('GET', '/api/sessions', { cookie: other })).json()).toEqual({ sessions: [] })
+    expect((await api('GET', `/api/sessions/${id}`)).status).toBe(401)
+    expect((await api('GET', '/api/sessions')).status).toBe(401)
+  })
+
   it("keeps a session's log when its PDF is removed", async () => {
     const cookie = await signUp('student8')
     const docId = await addDoc(cookie)

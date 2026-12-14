@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { accountSignal, addDoc, ApiError, getMe, listDocs, removeDoc, thumbnailUrl, UNREACHABLE_MESSAGE } from '../api.ts'
 import { DocumentIcon } from '../components/icons.tsx'
+import { PastSessions } from '../summary/PastSessions.tsx'
 import { MAX_PDF_MB } from '../limits.ts'
 import { PdfReadError, readPdf, type ReadFailure } from '../pdf/readPdf.ts'
 import { navigate, readerPath } from '../router.ts'
@@ -218,6 +219,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
         )}
       </div>
       {libraryContent()}
+      <PastSessions docs={docs} />
       <dialog
         ref={dialogRef}
         aria-labelledby="remove-dialog-title"

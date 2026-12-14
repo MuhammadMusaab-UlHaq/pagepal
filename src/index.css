@@ -1320,3 +1320,231 @@ dialog .camera-live {
   padding: 0.25rem 0.6rem;
   font-size: 0.8rem;
 }
+
+/* Session summary: one column, large text, the same calm cards as the library. */
+.summary-screen {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 3rem 2rem 6rem;
+}
+
+.summary-screen h1 {
+  margin: 0 0 0.25rem;
+  font-size: 2.25rem;
+}
+
+.summary-screen h2 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: 1.5rem;
+}
+
+.summary-note {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 0;
+}
+
+.summary-stats > div {
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+
+.summary-stats dt {
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.summary-stats dd {
+  margin: 0;
+}
+
+.summary-stats dd:first-of-type {
+  font-size: 2rem;
+  font-weight: 600;
+}
+
+/* The focus timeline. Colours: the first three categorical slots, checked as a set in each scheme (every pair
+   apart for colour blindness, as any two states can meet); paused is a striped neutral, as it isn't a state.
+   Names and times are always in words too (legend, title, table). */
+.timeline {
+  --focused: light-dark(#257de0, #338ced);
+  --off-track: light-dark(#f47230, #e76624);
+  --away: light-dark(#00b894, #00a888);
+  --paused: light-dark(#a7a9ad, #6c6f75);
+  margin: 0;
+}
+
+.timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.timeline-legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.timeline-swatch {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+}
+
+.timeline-bar {
+  display: flex;
+  gap: 2px; /* a surface gap between neighbouring parts */
+  height: 28px;
+}
+
+.timeline-part {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 4px;
+}
+
+.timeline .focused {
+  background: var(--focused);
+}
+
+.timeline .offTrack {
+  background: var(--off-track);
+}
+
+.timeline .away {
+  background: var(--away);
+}
+
+.timeline .paused {
+  background: repeating-linear-gradient(135deg, var(--paused) 0 4px, transparent 4px 8px);
+  box-shadow: inset 0 0 0 1px var(--paused);
+}
+
+.timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.timeline-words {
+  margin-top: 1rem;
+}
+
+.timeline-words summary {
+  cursor: pointer;
+  min-height: 3rem;
+  display: flex;
+  align-items: center;
+}
+
+.timeline-words table {
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+}
+
+.timeline-words th,
+.timeline-words td {
+  padding: 0.375rem 1.25rem 0.375rem 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.buddy-log,
+.reread-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.buddy-log li {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 1rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.buddy-log time {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.buddy-log p,
+.reread-list p {
+  margin: 0 0 0.25rem;
+}
+
+.buddy-log-what {
+  font-weight: 600;
+}
+
+.reread-list li {
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  line-height: 1.6;
+}
+
+.summary-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 3rem;
+}
+
+.summary-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+}
+
+/* The library's past sessions: a plain list of links, under the PDFs. */
+.past-sessions {
+  margin-top: 3rem;
+}
+
+.past-sessions h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+}
+
+.past-sessions ul {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.past-sessions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.past-sessions a {
+  color: var(--accent);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
