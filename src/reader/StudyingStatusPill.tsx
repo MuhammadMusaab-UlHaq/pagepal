@@ -32,7 +32,7 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
         ? choice === 'on' && !cameraSkipped
         : choice === 'on'
 
-  const shortLabel = studyingStatusLabel(props, 'toolbar')
+  const shortLabel = runningCameraOn ? `${props.activeMinutes} min · Camera on` : studyingStatusLabel(props, 'toolbar')
 
   const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!open || event.key !== 'Escape') return

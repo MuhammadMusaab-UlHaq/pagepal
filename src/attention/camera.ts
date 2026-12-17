@@ -43,6 +43,16 @@ let loading: Promise<WebcamETLight> | null = null
 let activeTracker: WebcamETLight | null = null
 let lastRun: Promise<void> = Promise.resolve()
 let stream: MediaStream | null = null
+type FrameConsumer = (video: HTMLVideoElement, fps: number) => void
+let onHandFrame: FrameConsumer | null = null
+
+export function subscribeHandFrames(consume: FrameConsumer) {
+  onHandFrame = consume
+  return () => {
+    if (onHandFrame === consume) onHandFrame = null
+  }
+}
+
 let poseTracker: HeadPoseTracker | null = null
 let checkState: CameraCheckState = { pose: null, baselineSet: false }
 let onCheckChange: ((state: CameraCheckState) => void) | null = null
@@ -471,6 +481,7 @@ async function run(
       const held = headTracker.frame(now, points)
       setCheckState({ pose: held ? held.pose : checkState.pose, baselineSet: headTracker.hasBaseline })
       if (onCheckChange === null && !holdingPoses) {
+        onHandFrame?.(video, currentFps)
         if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
         // Transient blink skips shouldn't vote as off-screen or break a 3 s reread settle timer.
         if (gazeOn && (pred !== null || skipReason === 'noFace')) {

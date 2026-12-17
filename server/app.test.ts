@@ -410,8 +410,14 @@ describe('requests the app would never make', () => {
     }
   })
 
-  it("serves the camera's face tracker wasm and model from this server, and a 404 for a missing one", async () => {
-    for (const path of ['/mediapipe/wasm/vision_wasm_internal.wasm', '/mediapipe/models/face_landmarker.task']) {
+  it('serves local face and hand models and their runtimes, returning 404 for missing assets', async () => {
+    for (const path of [
+      '/mediapipe/wasm/vision_wasm_internal.wasm',
+      '/mediapipe/wasm/vision_wasm_module_internal.js',
+      '/mediapipe/wasm/vision_wasm_module_internal.wasm',
+      '/mediapipe/models/face_landmarker.task',
+      '/mediapipe/models/hand_landmarker.task',
+    ]) {
       const response = await fetch(`${baseUrl}${path}`)
       expect(response.status, path).toBe(200)
       expect((await response.arrayBuffer()).byteLength, path).toBeGreaterThan(0)

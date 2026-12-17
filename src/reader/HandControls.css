@@ -1,0 +1,72 @@
+.reader-title-row:has(.hand-toggle) .session-main {
+  min-width: 5rem;
+}
+.reader-title-row:has(.hand-toggle) .studying-status-pill {
+  max-width: 14rem;
+}
+.reader-title-row:has(.hand-toggle) .session-controls {
+  gap: 0.4rem;
+  padding-left: 0.4rem;
+}
+.hand-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 2rem;
+}
+.hand-toggle[aria-pressed='true'] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.hand-feedback {
+  position: fixed;
+  z-index: 6;
+  bottom: 5rem;
+  left: 50%;
+  translate: -50% 0;
+  pointer-events: none;
+  background: var(--text);
+  color: var(--surface);
+  padding: 0.45rem 1rem;
+  border-radius: 1.5rem;
+  opacity: 0;
+}
+.hand-feedback[data-visible='true'] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hand-feedback {
+    transition: opacity 160ms;
+  }
+}
+dialog.hand-practice {
+  width: min(29rem, 90vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.hand-practice strong {
+  display: block;
+  text-align: center;
+  margin: 1rem auto;
+}
+.hand-sample {
+  height: 9rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--tonal);
+  border-radius: 1.25rem;
+}
+.hand-sample div {
+  height: 3rem;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-inline: 1.25rem;
+  font-size: 1.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.hand-sample span {
+  color: var(--accent-text);
+  font-size: 0.9rem;
+}

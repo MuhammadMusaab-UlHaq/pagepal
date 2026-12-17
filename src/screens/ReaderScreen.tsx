@@ -28,6 +28,7 @@ import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
 import type { ChatPrefill, ChatTurn } from '../reader/ChatBox.tsx'
 import { chatPages, chatParagraphIds } from '../reader/chatContext.ts'
+import { HandControls } from '../reader/HandControls.tsx'
 import { ReadingTools } from '../reader/ReadingTools.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
@@ -938,6 +939,21 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
             onCalibrate={() => openCameraCheck(true, true)}
             onCameraOn={(on) => changeCameraOn(on, true)}
           />
+          {sessionStatus === 'running' && sessionNow.camera === 'on' && (
+            <HandControls
+              viewport={view === 'pdf' ? pagesRef : textViewRef}
+              blocked={cameraDialogStep !== null || outlineOpen || findOpen || (view === 'pdf' && !controls)}
+              turn={view === 'pdf' ? direction => {
+                const next = pageNumber + direction
+                if (next < 1 || next > doc.pageCount) return 0
+                const pages = pagesRef.current
+                const page = pages?.querySelector('.page[data-page-number="' + next + '"]')
+                if (pages && page) return page.getBoundingClientRect().top - pages.getBoundingClientRect().top
+                controls?.turnPage(next)
+                return 0
+              } : undefined}
+            />
+          )}
           <button
             type="button"
             className="focus-mode-toggle with-icon"

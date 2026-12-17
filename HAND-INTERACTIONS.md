@@ -6,6 +6,14 @@ The student can move through a paper with one hand resting near the desk, then a
 
 Musaab chose multimodal interaction on 17 December 2026. The scope includes reading controls, gaze-assisted selection, buddy responses and optional cat interaction. The mappings and timing below are hypotheses to test. This document changes no runtime behavior.
 
+## Prototype status
+
+Phases 0 and 1 use the existing MediaPipe package with a local [Hand Landmarker model](vendor/mediapipe/hand_landmarker.md). Pinch and swipe need only geometry, so the worker skips pose classification. It checks for a second hand to reject ambiguous input. The later commands below remain proposals.
+
+Start a session with the camera, finish the camera check, choose **Hands**, then practice on the sample. Gaze calibration is optional. Wait for **Hands ready** before pinching. **Enable for this session** switches from the sample to the document. Pausing or turning off the camera clears hand opt-in. Choose **Hands** again after resuming.
+
+The browser checks used a simulated camera for model startup and synthetic hand observations for navigation. Before a study, check relaxed hand visibility, reaction time, face tracking throughput and accidental turns with participants on the target laptop.
+
 ## What the student sees
 
 1. Start a camera-enabled study session. Hand controls start **off**. A separate Hands button beside camera status explains local processing and offers a short practice mode. Choosing camera alone never enables hands.
