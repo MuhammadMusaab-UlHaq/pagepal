@@ -2427,9 +2427,11 @@ dialog .camera-live {
 
 .gaze-debug-panel {
   position: fixed;
-  left: 1rem;
-  bottom: 1rem;
-  width: min(34rem, calc(100vw - 2rem));
+  left: 6rem;
+  bottom: 5rem;
+  width: min(30rem, calc(100vw - 9rem));
+  max-height: calc(100dvh - 12rem);
+  overflow: auto;
   padding: 0.75rem 0.9rem;
   border: 1px solid var(--line);
   border-radius: 0.65rem;

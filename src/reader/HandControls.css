@@ -70,3 +70,14 @@ dialog.hand-practice {
   color: var(--accent-text);
   font-size: 0.9rem;
 }
+
+.hand-debug {
+  margin-block: .5rem;
+  padding: .6rem .8rem;
+  background: var(--tonal);
+  color: var(--text);
+  border-radius: .8rem;
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}

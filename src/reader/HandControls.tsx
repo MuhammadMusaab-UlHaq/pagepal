@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { handDebug, resetHandDebug } from '../attention/handDiag.ts'
 import { trackHands, type HandStatus } from '../attention/handTracking.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 import { stopSpeaking } from '../voice/speech.ts'
@@ -68,6 +69,11 @@ export function HandControls({ viewport, blocked, turn }: Props) {
       remaining = 0
       turning = false
     }
+    function scroll(delta: number) {
+      const before = target.scrollTop
+      target.scrollTop += delta
+      if (import.meta.env.DEV && handDebug) handDebug.movedPx += target.scrollTop - before
+    }
     function glide(now: number) {
       if (
         (target === sample) !== !!dialog.current?.open ||
@@ -83,7 +89,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
       const step = turning
         ? remaining - distance * Math.pow(1 - Math.min(1, (now - started) / 340), 3)
         : Math.sign(remaining) * Math.min(cap, Math.abs(remaining) * (1 - Math.exp(-dt / 42)))
-      target.scrollTop += step
+      scroll(step)
       remaining -= step
       if (Math.abs(remaining) < 0.75) cancel()
       else raf = requestAnimationFrame(glide)
@@ -104,7 +110,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
         started = performance.now()
         remaining = distance
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          target.scrollTop += remaining
+          scroll(remaining)
           return cancel()
         }
       } else {
@@ -176,6 +182,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
           ))}
         </div>
         <strong role="status">{label}</strong>
+        {import.meta.env.DEV && <div id="hand-debug-slot" />}
         <p>
           <b>Scroll</b> · Pinch thumb and index finger, then pull up or down. Release to stop.
         </p>
@@ -190,7 +197,10 @@ export function HandControls({ viewport, blocked, turn }: Props) {
             type="button"
             className="primary"
             disabled={failed || blocked || status === 'loading'}
-            onClick={() => setMode('live')}
+            onClick={() => {
+              if (import.meta.env.DEV) resetHandDebug('waiting')
+              setMode('live')
+            }}
           >
             Enable for this session
           </button>

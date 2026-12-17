@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { handDebug } from '../attention/handDiag.ts'
+import { PINCH_ENTER, PINCH_RELEASE } from '../attention/handIntent.ts'
 import type { GazeDiagnostics } from '../attention/gazeDiag.ts'
 import * as session from '../attention/session.ts'
 import { REREAD_COUNT } from '../attention/thresholds.ts'
@@ -18,7 +21,7 @@ export function GazeDebugOverlay() {
   useEffect(() => {
     if (!import.meta.env.DEV) return
     function onKeyDown(event: KeyboardEvent) {
-      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'g') {
+      if (!event.repeat && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'g') {
         event.preventDefault()
         setOpen((prev) => !prev)
       }
@@ -44,6 +47,8 @@ export function GazeDebugOverlay() {
 
   const diag = state?.diag ?? null
   const snap = state?.snap ?? session.getDebugSnapshot()
+  const slot = document.querySelector('.hand-practice[open] #hand-debug-slot')
+  if (slot) return createPortal(<HandReadout snap={snap} practice />, slot)
   const layer = snap.layer
   const gazeReread = layer?.gazeReread ?? null
   const paragraphs = diag?.layout?.paragraphs ?? []
@@ -107,7 +112,7 @@ export function GazeDebugOverlay() {
 
       <aside className="gaze-debug-panel" aria-label="Gaze diagnostics">
         <div className="gaze-debug-head">
-          <strong>Gaze Debug</strong>
+          <strong>Gaze and hand diagnostics</strong>
           <button type="button" className="quiet" onClick={() => setOpen(false)}>
             Close
           </button>
@@ -132,6 +137,7 @@ export function GazeDebugOverlay() {
             · Rereads: <b>{gazeReread.rereadCount} / {REREAD_COUNT}</b>
           </div>
         )}
+        <HandReadout snap={snap} />
         {snap.gaze === 'tooRough' && snap.status === 'running' && (
           <div className="gaze-debug-actions">
             <button type="button" onClick={() => session.forceGazeOnForDebug()}>
@@ -141,5 +147,42 @@ export function GazeDebugOverlay() {
         )}
       </aside>
     </div>
+  )
+}
+
+function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice?: boolean }) {
+  const data = handDebug
+  function hint() {
+    if (snap.status !== 'running') return 'Start or resume a session with the camera on.'
+    if (snap.camera !== 'on') return 'Turn the camera on and finish the camera check.'
+    if (!data) return 'Choose Hands in the top bar to practice. Eye calibration is optional.'
+    switch (data.status) {
+      case 'loading': return 'Loading the local hand model…'
+      case 'failed': return 'Tracking failed. Close hand controls and try again.'
+      case 'slow': return 'Tracking stopped because camera performance dropped.'
+      case 'blocked': return 'Return to the reader and close menus or text fields.'
+      case 'waiting':
+        if (data.count > 1) return 'Two hands detected. Keep only one in view.'
+        if (data.pinch !== null) return 'Release your pinch to get ready.'
+        if (data.count === 1) return 'Move closer and face your palm toward the camera.'
+        return data.latencyMs === null ? 'Waiting for camera frames…' : 'No hand detected. Raise one hand into view.'
+      case 'neutral': return 'Hold your hand still briefly.'
+      case 'ready': return 'Pinch and pull up, or swipe left with an open hand.'
+      case 'pinch': return 'Pinch detected. Move vertically to start scrolling.'
+      case 'drag': return 'Scrolling. Release your pinch to stop.'
+      case 'rest': return 'Turn detected. Relax briefly before the next swipe.'
+    }
+  }
+
+  return (
+    <section className="hand-debug" aria-label="Hand diagnostics" aria-live="off">
+      <div><b>Hands · {data ? (practice ? 'Practice' : 'Reader') : 'Off'}</b> {data && ' · ' + data.status}</div>
+      <div>{hint()}</div>
+      {data && <>
+        <div>Detected <b>{data.count}</b> · Palm <b>{data.pinch === null ? '–' : data.palmOpen ? 'open' : 'relaxed'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
+        <div>Pinch <b>{data.pinch?.toFixed(2) ?? '–'}</b> · Close ≤ {PINCH_ENTER.toFixed(2)} · Release ≥ {PINCH_RELEASE}</div>
+        <div>Last action <b>{data.lastAction || '–'}</b> · Moved <b>{Math.abs(Math.round(data.movedPx))} px</b></div>
+      </>}
+    </section>
   )
 }

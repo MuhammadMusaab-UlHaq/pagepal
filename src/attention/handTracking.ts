@@ -1,3 +1,4 @@
+import { handDebug, reportHand, resetHandDebug } from './handDiag.ts'
 import { subscribeHandFrames } from './camera.ts'
 import { HandIntent, STALE_MS, type Hand, type HandAction, type HandState } from './handIntent.ts'
 
@@ -15,6 +16,7 @@ export function trackHands(
   status: (state: HandStatus) => void,
   action: (command: HandAction | null) => void,
 ) {
+  if (import.meta.env.DEV) resetHandDebug('loading')
   const intent = new HandIntent()
   const events = new AbortController()
   let worker: Worker
@@ -22,7 +24,10 @@ export function trackHands(
     worker = new Worker(new URL('./handWorker.ts', import.meta.url), { type: 'module' })
   } catch {
     status('failed')
-    return () => {}
+    if (import.meta.env.DEV) resetHandDebug('failed')
+    return () => {
+      if (import.meta.env.DEV) resetHandDebug()
+    }
   }
   let ready = false
   let busy = false
@@ -44,10 +49,15 @@ export function trackHands(
   }, 30)
 
   function publish(next: HandStatus) {
+    if (import.meta.env.DEV && handDebug) handDebug.status = next
     if (next !== state) status(next)
     state = next
   }
   function reset() {
+    if (import.meta.env.DEV && handDebug) {
+      handDebug.latencyMs = handDebug.pinch = null
+      handDebug.count = 0
+    }
     generation++
     intent.reset()
     action(null)
@@ -116,7 +126,9 @@ export function trackHands(
   worker.onerror = () => fail('failed')
   worker.onmessage = ({
     data,
-  }: MessageEvent<'failed' | 'ready' | { at: number; generation: number; hand: Hand | null }>) => {
+  }: MessageEvent<
+    'failed' | 'ready' | { at: number; generation: number; hand: Hand | null; count: number }
+  >) => {
     if (events.signal.aborted) return
     if (data === 'failed') return fail('failed')
     if (data === 'ready') {
@@ -132,6 +144,13 @@ export function trackHands(
     const before = intent.state
     const command = intent.frame(data.hand, data.at)
     if (before === 'drag' && intent.state !== 'drag') action(null)
+    if (import.meta.env.DEV) {
+      if (handDebug && before !== 'drag' && intent.state === 'drag') {
+        handDebug.movedPx = 0
+        handDebug.lastAction = ''
+      }
+      reportHand(data.hand, data.count, performance.now() - data.at, command)
+    }
     publish(intent.state)
     if (command) action(command)
   }
@@ -148,5 +167,8 @@ export function trackHands(
     stop()
     publish(reason)
   }
-  return stop
+  return () => {
+    stop()
+    if (import.meta.env.DEV) resetHandDebug()
+  }
 }

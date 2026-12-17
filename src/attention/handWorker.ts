@@ -23,7 +23,7 @@ async function load() {
               result.handedness[0][0].categoryName,
             )
           : null
-      self.postMessage({ hand, at, generation })
+      self.postMessage({ hand, at, generation, count: result.landmarks.length })
     } finally {
       bitmap.close()
     }
