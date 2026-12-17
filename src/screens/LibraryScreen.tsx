@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { accountSignal, addDoc, ApiError, getMe, listDocs, removeDoc, thumbnailUrl, UNREACHABLE_MESSAGE } from '../api.ts'
-import { DocumentIcon } from '../components/icons.tsx'
-import { PastSessions } from '../summary/PastSessions.tsx'
+import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
+import { accountSignal, addDoc, ApiError, getMe, listDocs, removeDoc, UNREACHABLE_MESSAGE } from '../api.ts'
 import { MAX_PDF_MB } from '../limits.ts'
+import { computeReadingProgress, filterAndSortDocs, formatRelativeTime } from '../library/libraryHelpers.ts'
 import { PdfReadError, readPdf, type ReadFailure } from '../pdf/readPdf.ts'
 import { navigate, readerPath } from '../router.ts'
-import type { DocSummary, EpochMs, NewDoc } from '../types.ts'
+import { PastSessions } from '../summary/PastSessions.tsx'
+import type { DocSummary, NewDoc } from '../types.ts'
 
 type AddFailure = ReadFailure | 'unreachable' | 'notSaved'
-
-// Each follows "Couldn't add “file”: ".
 const ADD_FAILURES: Record<AddFailure, string> = {
   notPdf: "it isn't a PDF. Choose a file that ends in .pdf.",
   tooLarge: `it's larger than ${MAX_PDF_MB} MB. Choose a smaller PDF.`,
@@ -19,7 +17,6 @@ const ADD_FAILURES: Record<AddFailure, string> = {
   notSaved: "PagePal couldn't save it on this laptop. Check there's free space, then try again.",
 }
 
-/** The status line to show after adding, and the doc if it was added. */
 interface AddResult {
   status: string
   doc: DocSummary | null
@@ -30,18 +27,23 @@ interface LibraryScreenProps {
 }
 
 export function LibraryScreen({ username }: LibraryScreenProps) {
-  const [docs, setDocs] = useState<DocSummary[] | null>(null) // null until loaded
+  const [docs, setDocs] = useState<DocSummary[] | null>(null)
   const [loadFailure, setLoadFailure] = useState<'unreachable' | 'other' | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [adding, setAdding] = useState(false)
   const [status, setStatus] = useState('')
-  const [added, setAdded] = useState<DocSummary | null>(null) // offered with "Open it"
+  const [added, setAdded] = useState<DocSummary | null>(null)
   const [toRemove, setToRemove] = useState<DocSummary | null>(null)
+  const [query, setQuery] = useState('')
+  const [sortBy, setSortBy] = useState<'lastRead' | 'title' | 'addedAt'>('lastRead')
+  const [listStatus, setListStatus] = useState('')
+  const [dropping, setDropping] = useState(false)
+  const [now] = useState(() => Date.now())
+  const dragDepth = useRef(0)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
 
-  // Coming back from the reader, the element that had focus is gone, so focus would fall back to the page.
   useEffect(() => {
     document.title = 'Your library – PagePal'
     window.scrollTo(0, 0)
@@ -49,21 +51,16 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   }, [])
 
   useEffect(() => {
-    let ignore = false // StrictMode runs effects twice in development
+    let ignore = false
     listDocs().then(
-      (found) => {
-        if (!ignore) setDocs(found)
-      },
+      (found) => { if (!ignore) setDocs(found) },
       (error: unknown) => {
         if (!ignore) setLoadFailure(error instanceof ApiError && error.status === 0 ? 'unreachable' : 'other')
       },
     )
-    return () => {
-      ignore = true
-    }
+    return () => { ignore = true }
   }, [loadAttempt])
 
-  // Opened after the render, so the dialog already shows this doc's name when it gets focus.
   useEffect(() => {
     if (toRemove) dialogRef.current?.showModal()
   }, [toRemove])
@@ -71,28 +68,76 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   function retryLoad() {
     setLoadFailure(null)
     setLoadAttempt((attempt) => attempt + 1)
-    headingRef.current?.focus() // the Try again button is about to go
+    headingRef.current?.focus()
   }
 
-  function chooseFile() {
+  const chooseFile = () => {
     if (!adding) inputRef.current?.click()
   }
 
-  async function addFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = '' // so the same file can be chosen again
-    if (!file) return
+  async function addFile(file: File) {
+    if (adding) {
+      setStatus('A PDF is already being added. Wait until it finishes.')
+      return
+    }
+    if (toRemove) {
+      setStatus('Close the remove confirmation before adding a PDF.')
+      return
+    }
     setAdding(true)
     setAdded(null)
     setStatus(`Adding “${file.name}”…`)
     const result = await addToLibrary(file, accountSignal())
-    if (!result) return
-    setStatus(result.status)
-    setAdded(result.doc)
+    setStatus(result?.status ?? '')
+    setAdded(result?.doc ?? null)
     setAdding(false)
   }
 
-  /** Null when the student signed out first: then nothing is sent, or the request is stopped. */
+  const dropAddFile = useEffectEvent((file: File) => { void addFile(file) })
+
+  const removeDialogOpen = useEffectEvent(() => toRemove !== null)
+  useEffect(() => {
+    const isFileDrag = (event: DragEvent) => event.dataTransfer?.types.includes('Files') === true
+    const dragEnter = (event: DragEvent) => {
+      if (removeDialogOpen() || !isFileDrag(event)) return
+      event.preventDefault()
+      dragDepth.current += 1
+      setDropping(true)
+      setStatus('Drop a PDF to add it to your shelf')
+    }
+    const dragOver = (event: DragEvent) => {
+      if (removeDialogOpen() || !isFileDrag(event)) return
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    }
+    const dragLeave = (event: DragEvent) => {
+      if (removeDialogOpen() || !isFileDrag(event)) return
+      if (event.relatedTarget === null) dragDepth.current = 0
+      else dragDepth.current = Math.max(0, dragDepth.current - 1)
+      if (dragDepth.current === 0) setDropping(false)
+    }
+    const drop = (event: DragEvent) => {
+      event.preventDefault()
+      dragDepth.current = 0
+      setDropping(false)
+      if (removeDialogOpen() || !isFileDrag(event)) return
+      const files = event.dataTransfer?.files
+      if (!files || files.length === 0) return
+      if (files.length > 1) setStatus('Only one PDF can be added at a time — adding the first file.')
+      dropAddFile(files[0])
+    }
+    window.addEventListener('dragenter', dragEnter)
+    window.addEventListener('dragover', dragOver)
+    window.addEventListener('dragleave', dragLeave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', dragEnter)
+      window.removeEventListener('dragover', dragOver)
+      window.removeEventListener('dragleave', dragLeave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
+
   async function addToLibrary(file: File, signal: AbortSignal): Promise<AddResult | null> {
     let read: Omit<NewDoc, 'pdf'>
     try {
@@ -100,21 +145,23 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
     } catch (error) {
       if (!(error instanceof PdfReadError)) console.error(error)
       let reason: AddFailure = error instanceof PdfReadError ? error.reason : 'unreadable'
-      // pdf.js loads its worker from the PagePal server, so while the server is down every PDF reads as damaged.
       if (reason === 'unreadable' && (await serverUnreachable())) reason = 'unreachable'
       return signal.aborted ? null : { status: couldNotAdd(file.name, reason), doc: null }
     }
     if (signal.aborted) return null
-    let doc: DocSummary
     try {
-      doc = await addDoc(file, read, signal)
+      const doc = await addDoc(file, read, signal)
+      setDocs((current) => current && [doc, ...current])
+      if (doc.paragraphCount === 0) {
+        return {
+          status: `Added “${doc.name}”. PagePal found no readable text in it (it may be a scan), so Text view and your buddy won't work with it. You can still read it.`,
+          doc,
+        }
+      }
+      return { status: `Added “${doc.name}”.`, doc }
     } catch (error) {
       return signal.aborted ? null : { status: couldNotAdd(file.name, saveFailure(error)), doc: null }
     }
-    setDocs((current) => current && [doc, ...current])
-    if (doc.paragraphCount > 0) return { status: `Added “${doc.name}”.`, doc }
-    const status = `Added “${doc.name}”. PagePal found no readable text in it (it may be a scan), so Text view and your buddy won't work with it. You can still read it.`
-    return { status, doc }
   }
 
   async function removeChosen() {
@@ -123,7 +170,6 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
     try {
       await removeDoc(doc.id)
     } catch (error) {
-      // A 404 means it's already gone, perhaps removed in another tab, so carry on as if this removed it.
       if (!(error instanceof ApiError && error.status === 404)) {
         dialogRef.current?.close()
         setAdded(null)
@@ -132,93 +178,124 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       }
     }
     dialogRef.current?.close()
-    headingRef.current?.focus() // the card, and the Remove button that had focus, are about to go
+    headingRef.current?.focus()
     setDocs((current) => current && current.filter((kept) => kept.id !== doc.id))
     setAdded(null)
     setStatus(`Removed “${doc.name}”.`)
   }
 
-  function libraryContent() {
-    if (loadFailure) {
-      return (
-        <div>
-          <p>
-            Your library couldn't be loaded.
-            {loadFailure === 'unreachable' && ` ${UNREACHABLE_MESSAGE}`}
-          </p>
-          <button type="button" onClick={retryLoad}>
-            Try again
-          </button>
-        </div>
-      )
-    }
-    if (docs === null) return <p>Loading your library…</p>
-    if (docs.length === 0) return <p>No PDFs yet. Add one to start reading.</p>
+  const fullDocs = docs ?? []
+  const displayed = filterAndSortDocs(fullDocs, query, sortBy)
+  const hero = filterAndSortDocs(fullDocs, '', 'lastRead').find((doc) => doc.lastReadAt !== null) ?? null
+
+  function changeQuery(value: string) {
+    setQuery(value)
+    setListStatus(`Showing ${filterAndSortDocs(fullDocs, value, sortBy).length} of ${fullDocs.length} PDFs`)
+  }
+  function changeSort(value: 'lastRead' | 'title' | 'addedAt') {
+    setSortBy(value)
+    setListStatus(`Showing ${filterAndSortDocs(fullDocs, query, value).length} of ${fullDocs.length} PDFs`)
+  }
+
+  if (loadFailure) {
     return (
-      <ul className="doc-list">
-        {docs.map((doc) => (
-          <li key={doc.id} className="doc-card">
-            <DocThumb doc={doc} />
-            <div className="doc-card-body">
-              <h2>{doc.name}</h2>
-              <p>Added {formatDate(doc.addedAt)}</p>
-              <p>
-                {countOf(doc.pageCount, 'page')}
-                {doc.paragraphCount === 0 && ' · no readable text'}
-              </p>
-              <div className="actions">
-                {/* Its ::after covers the card, so a click anywhere on the card opens the PDF */}
-                <button
-                  type="button"
-                  className="open-button"
-                  aria-label={`Open ${doc.name}`}
-                  onClick={() => navigate(readerPath(doc.id))}
-                >
-                  Open
-                </button>
-                <button
-                  type="button"
-                  className="remove-button"
-                  aria-label={`Remove ${doc.name}`}
-                  onClick={() => setToRemove(doc)}
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <main className="library-screen">
+        <h1 ref={headingRef} tabIndex={-1}>Your library</h1>
+        <p>{loadFailure === 'unreachable' ? `Your library couldn't be loaded. ${UNREACHABLE_MESSAGE}` : "Your library couldn't be loaded."}</p>
+        <button type="button" onClick={retryLoad}>Try again</button>
+      </main>
     )
   }
 
+  const empty = docs !== null && docs.length === 0
   return (
     <main className="library-screen">
-      <h1 ref={headingRef} tabIndex={-1}>
-        Your library
-      </h1>
-      <p className="account-line">Signed in as {username}.</p>
-      <p className="intro">
-        PagePal keeps the PDFs you add, and where you stopped in each, in your account on this laptop. The files
-        aren't sent anywhere else.
-      </p>
-      {/* aria-disabled rather than disabled, so keyboard focus stays on the button while a PDF is added */}
-      <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>
-        Add a PDF
-      </button>
-      <input ref={inputRef} type="file" accept=".pdf,application/pdf" hidden onChange={addFile} />
+      {dropping && <div className="drop-overlay" role="status">Drop a PDF to add it to your shelf</div>}
+      <header className="library-header">
+        <div>
+          <h1 ref={headingRef} tabIndex={-1}>Your library</h1>
+          <p className="account-line">Signed in as {username}</p>
+        </div>
+        <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Add a PDF</button>
+      </header>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        hidden
+        onChange={(event: ChangeEvent<HTMLInputElement>) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) void addFile(file)
+        }}
+      />
       <div className="add-result">
-        <p role="status" className="status">
-          {status}
-        </p>
-        {/* Outside the status, which a screen reader reads out whenever it changes */}
-        {added && (
-          <button type="button" onClick={() => navigate(readerPath(added.id))}>
-            Open it
-          </button>
-        )}
+        <p role="status" className="status">{status}</p>
+        {added && <button type="button" onClick={() => navigate(readerPath(added.id))}>Open it</button>}
       </div>
-      {libraryContent()}
+
+      {docs === null ? (
+        <p role="status">Loading your library…</p>
+      ) : empty ? (
+        <section className="empty-shelf">
+          <h2>Your shelf is empty</h2>
+          <button type="button" className="primary" onClick={chooseFile}>Add a PDF</button>
+        </section>
+      ) : (
+        <>
+          {hero && <ContinueReading doc={hero} now={now} />}
+          {docs.length >= 2 && (
+            <div className="library-tools">
+              <label>
+                <span className="visually-hidden">Filter by title</span>
+                <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Filter by title…" />
+              </label>
+              <label>
+                <span className="visually-hidden">Sort PDFs</span>
+                <select value={sortBy} onChange={(event) => changeSort(event.target.value as 'lastRead' | 'title' | 'addedAt')}>
+                  <option value="lastRead">Last read</option>
+                  <option value="title">Title</option>
+                  <option value="addedAt">Recently added</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <p className="visually-hidden" role="status" aria-live="polite">{listStatus}</p>
+          {displayed.length === 0 ? (
+            <section className="empty-filter">
+              <p>No PDFs match</p>
+              <button type="button" onClick={() => {
+                setQuery('')
+                setSortBy('lastRead')
+                setListStatus(`Showing ${fullDocs.length} of ${fullDocs.length} PDFs`)
+              }}>Clear</button>
+            </section>
+          ) : (
+            <ul className="doc-list">
+              {displayed.map((doc) => (
+                <li key={doc.id} className="doc-list-item">
+                  <div className="doc-copy">
+                    <h2>{doc.name}</h2>
+                    <p>
+                      {doc.lastReadAt === null
+                        ? 'Not started yet'
+                        : formatRelativeTime(doc.lastReadAt, now, navigator.language)}
+                      {doc.currentPage !== null && doc.pageCount > 0 && ` · Page ${doc.currentPage} of ${doc.pageCount}`}
+                    </p>
+                    {doc.paragraphCount === 0 && <span className="no-text-badge">no readable text</span>}
+                  </div>
+                  <div className="doc-actions">
+                    <button type="button" className="open-button" onClick={() => navigate(readerPath(doc.id))}>
+                      {doc.lastReadAt === null ? 'Open' : 'Resume'}
+                    </button>
+                    <button type="button" className="remove-button" onClick={() => setToRemove(doc)}>Remove</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
       <PastSessions docs={docs} />
       <dialog
         ref={dialogRef}
@@ -229,31 +306,35 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
         <h2 id="remove-dialog-title">Remove “{toRemove?.name}”?</h2>
         <p id="remove-dialog-description">
           PagePal's copy and your place in it will be deleted from this laptop. Your own file stays where it is, so
-          you can add it again any time.
+          you can add it again any time. Your past session summaries stay.
         </p>
         <div className="actions">
-          <button type="button" className="primary" onClick={() => dialogRef.current?.close()}>
-            Keep it
-          </button>
-          <button type="button" onClick={removeChosen}>
-            Remove
-          </button>
+          <button type="button" onClick={() => dialogRef.current?.close()}>Keep it</button>
+          <button type="button" className="primary" onClick={removeChosen}>Remove</button>
         </div>
       </dialog>
     </main>
   )
 }
 
-/** The top of the first page, or a document icon when there's no picture or it doesn't load. */
-function DocThumb({ doc }: { doc: DocSummary }) {
-  const [failed, setFailed] = useState(false)
-  if (doc.hasThumbnail && !failed) {
-    return <img className="doc-thumb" src={thumbnailUrl(doc.id)} alt="" onError={() => setFailed(true)} />
-  }
+function ContinueReading({ doc, now }: { doc: DocSummary; now: number }) {
+  const progress = computeReadingProgress(doc.currentPage, doc.pageCount)
   return (
-    <div className="doc-thumb doc-thumb-empty">
-      <DocumentIcon />
-    </div>
+    <section className="continue-reading" aria-label="Continue reading">
+      <p className="continue-eyebrow">CONTINUE READING</p>
+      <h2>{doc.name}</h2>
+      <p className="continue-status">
+        {doc.currentPage === null
+          ? `Left off ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`
+          : `Page ${doc.currentPage} of ${doc.pageCount} · Left off ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`}
+      </p>
+      {progress !== null && (
+        <div className="reading-progress" aria-label={`${Math.round(progress * 100)} percent read`}>
+          <span style={{ width: `${progress * 100}%` }} />
+        </div>
+      )}
+      <button type="button" className="primary" onClick={() => navigate(readerPath(doc.id))}>Continue reading</button>
+    </section>
   )
 }
 
@@ -263,29 +344,20 @@ function couldNotAdd(file: string, reason: AddFailure): string {
 
 function saveFailure(error: unknown): AddFailure {
   if (!(error instanceof ApiError)) {
-    console.error(error) // the file couldn't be read a second time
+    console.error(error)
     return 'unreadable'
   }
   if (error.status === 0) return 'unreachable'
-  if (error.status === 400) return 'unreadable' // the server's checks on the file failed
+  if (error.status === 400) return 'unreadable'
   if (error.status === 413) return 'tooLarge'
   return 'notSaved'
 }
 
-/** True when the PagePal server doesn't answer at all. */
 async function serverUnreachable(): Promise<boolean> {
   try {
     await getMe()
+    return false
   } catch (error) {
     return error instanceof ApiError && error.status === 0
   }
-  return false
-}
-
-function countOf(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`
-}
-
-function formatDate(at: EpochMs): string {
-  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
