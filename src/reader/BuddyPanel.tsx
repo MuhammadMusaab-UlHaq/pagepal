@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
+import { NextIcon, PreviousIcon, ReadingIcon, PagePalWelcome } from '../components/icons.tsx'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
 import { ChatBox, type ChatPrefill, type ChatTurn } from './ChatBox.tsx'
@@ -211,7 +212,7 @@ export function BuddyPanel({
     )
   }
 
-  function noOfferText(): string {
+  function noOfferText() {
     if (!hasText) {
       return "Your buddy can't help with this PDF, because PagePal found no readable text in it. It may be a scan. You can still read it here."
     }
@@ -223,7 +224,20 @@ export function BuddyPanel({
         if (otherPausedMinutes !== null) {
           return `You have a paused session on another PDF (${together(otherPausedMinutes)}). Starting a session here ends that one.`
         }
-        return "Start a session and your buddy will offer a recap, a simpler explanation or a quiz when it might help. It notices tab and app switches, idle time and scrolling back, and, with the camera on, when you look away from the screen or leave it. The video never leaves this browser, and the session log stays on this laptop. Only when you say Yes to an offer, or ask your buddy a question, does PagePal send the text it's about to Groq, an online AI service, to write the answer."
+        return (
+          <>
+            Start a session for recaps, explanations and short quizzes while you read.
+            <span className="buddy-note">
+              <strong>What PagePal notices</strong>
+              Tab and app switches, idle time and scrolling back. The optional camera also detects when you look away.
+            </span>
+            <span className="buddy-note">
+              <strong>Your privacy</strong>
+              Video stays in your browser. Session logs stay on this laptop. PagePal sends relevant text to Groq,
+              an online AI service, only when you ask a question or accept help.
+            </span>
+          </>
+        )
       case 'running':
         return 'Nothing yet. When your buddy has a suggestion, it will show here with the reason why.'
       case 'paused':
@@ -233,23 +247,36 @@ export function BuddyPanel({
     }
   }
 
+  const welcoming = status === 'none' && hasText && otherPausedMinutes === null && endedAfterPauseLimit === null
   const dockBadge = buddyDockBadgeText(collapsed, offer !== null)
   return (
     <aside className={collapsed ? 'buddy-column collapsed' : 'buddy-column'}>
-      <button
-        type="button"
-        className="buddy-collapse-toggle"
-        aria-expanded={!collapsed}
-        aria-controls="buddy-panel-content"
-        onClick={onToggleCollapsed}
-      >
-        {collapsed ? 'Show buddy' : 'Hide buddy'}
-      </button>
+      <div className="buddy-header">
+        {!collapsed && (
+          <span className="with-icon">
+            <ReadingIcon />
+            Study buddy
+          </span>
+        )}
+        <button
+          type="button"
+          className="buddy-collapse-toggle"
+          aria-expanded={!collapsed}
+          aria-controls="buddy-panel-content"
+          aria-label={collapsed ? 'Show buddy' : 'Hide buddy'}
+          title={collapsed ? 'Show buddy' : 'Hide buddy'}
+          onClick={onToggleCollapsed}
+        >
+          {collapsed ? <PreviousIcon /> : <NextIcon />}
+          {collapsed && 'Buddy'}
+        </button>
+      </div>
       {dockBadge && <p className="buddy-dock-badge">{dockBadge}</p>}
       <div id="buddy-panel-content" className="buddy-column-content" hidden={collapsed}>
         <section className="buddy-card" aria-labelledby="buddy-heading">
-          <h2 id="buddy-heading">Studying with you</h2>
-          <p>{buddyLine(hasText, status, activeMinutes)}</p>
+          {welcoming && <PagePalWelcome />}
+          <h2 id="buddy-heading">{welcoming ? 'Ready when you are' : 'Studying with you'}</h2>
+          {!welcoming && <p>{buddyLine(hasText, status, activeMinutes)}</p>}
           <CameraRow
             hasText={hasText}
             status={status}
@@ -265,7 +292,7 @@ export function BuddyPanel({
         </section>
         <section ref={messagesRef} className="messages" aria-labelledby="messages-heading">
           <h2 ref={messagesHeadingRef} id="messages-heading" tabIndex={-1}>
-            Messages
+            {welcoming ? 'How it works' : 'Messages'}
           </h2>
           {messagesBody()}
           {/* Below the buddy's card, so a notice never pushes its buttons */}

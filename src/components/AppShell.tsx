@@ -4,7 +4,7 @@ import { StatusTray } from './StatusTray.tsx'
 import { useFocusMode } from '../focusMode.ts'
 import { followLink, LIBRARY_PATH, readerPath } from '../router.ts'
 import { currentTheme, setTheme } from '../theme.ts'
-import { LibraryIcon, MoonIcon, ReadingIcon, SignOutIcon } from './icons.tsx'
+import { LibraryIcon, MoonIcon, ReadingIcon, AccountIcon, PagePalMark, SettingsIcon } from './icons.tsx'
 
 interface AppShellProps {
   username: string
@@ -49,7 +49,7 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
     <div className={focusMode ? 'app-shell focus-mode' : 'app-shell'}>
       {!focusMode && (
         <nav className="icon-rail" aria-label="PagePal">
-          <div className="rail-mark" aria-label="PagePal">P</div>
+          <div className="rail-mark" title="PagePal"><PagePalMark /></div>
           <ul className="rail-links">
             <li>
               <a
@@ -79,7 +79,7 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
           <div className="rail-actions">
             <button type="button" className="rail-item" aria-pressed={dark} onClick={toggleDark}>
               <MoonIcon />
-              Dark mode
+              Dark
             </button>
             <div className="settings-drawer-anchor">
               <button
@@ -89,6 +89,7 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
                 aria-expanded={settingsOpen}
                 onClick={() => setSettingsOpen((open) => !open)}
               >
+                <SettingsIcon />
                 Settings
               </button>
               {settingsOpen && (
@@ -99,11 +100,11 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
               <button
                 ref={accountTriggerRef}
                 type="button"
-                className="rail-item rail-sign-out"
+                className="rail-item"
                 aria-expanded={accountOpen}
                 onClick={() => setAccountOpen((open) => !open)}
               >
-                <SignOutIcon />
+                <AccountIcon />
                 Account
               </button>
               {accountOpen && (

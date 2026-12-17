@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, signIn, signUp, UNREACHABLE_MESSAGE } from '../api.ts'
+import { PagePalMark } from '../components/icons.tsx'
 import * as session from '../attention/session.ts'
 
 interface SignInScreenProps {
@@ -51,10 +52,11 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
 
   return (
     <main className="sign-in-screen">
+      <PagePalMark />
       <h1 ref={headingRef} tabIndex={-1}>
         {creating ? 'Create your PagePal account' : 'Sign in to PagePal'}
       </h1>
-      <p className="intro">PagePal keeps your PDFs, and where you stopped in each, in your account on this laptop.</p>
+      <p className="intro">Your PDFs and reading progress stay in your account on this laptop.</p>
       {notice && (
         <p role="status" className="notice">
           {notice}

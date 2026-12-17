@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
+import { DownIcon, UpIcon } from '../components/icons.tsx'
 import { MAX_CHAT_QUESTION_CHARS } from '../limits.ts'
 import { useVoiceInput } from '../voice/useVoiceInput.ts'
 import {
@@ -106,9 +107,9 @@ export function ChatBox({ turn, prefill, collapsed, onAsk, onRetry, onClear }: C
   return (
     <section className={open ? 'chat open' : 'chat'} aria-labelledby="chat-heading">
       <h2 id="chat-heading">
-        <button type="button" className="chat-toggle quiet" aria-expanded={open} aria-controls="chat-body" onClick={toggle}>
+        <button type="button" className="chat-toggle" aria-expanded={open} aria-controls="chat-body" onClick={toggle}>
           Ask your buddy
-          <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+          {open ? <DownIcon /> : <UpIcon />}
         </button>
       </h2>
       {/* hidden, not removed: what's typed, the answer and its request all stay while folded */}

@@ -52,13 +52,56 @@ export function MoonIcon() {
   )
 }
 
-/** An arrow leaving through a door */
-export function SignOutIcon() {
+export function PagePalMark() {
+  return (
+    <svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true">
+      <path fill="currentColor" d="M3 7Q11 4 20 9Q29 4 37 7V31Q29 28 20 34Q11 28 3 31Z" />
+      <g fill="none" stroke="var(--on-accent)" strokeWidth="2.5" strokeLinecap="round">
+        <path d="M13 16v3m14-3v3m-11 4q4 4 8 0" />
+      </g>
+    </svg>
+  )
+}
+
+export function PagePalWelcome() {
+  return (
+    <svg className="pagepal-welcome" viewBox="0 0 180 108" aria-hidden="true">
+      <ellipse cx="89" cy="99" rx="43" ry="4" fill="currentColor" opacity=".13" />
+      <g fill="currentColor">
+        <path d="m26 28 2 7 7 2-7 2-2 7-2-7-7-2 7-2zm126 26 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" />
+        <circle cx="142" cy="22" r="3" />
+        <circle cx="33" cy="71" r="2" />
+      </g>
+      <g transform="rotate(-6 90 52)">
+        <path fill="#4275bd" d="M43 25Q65 22 90 34Q115 22 137 25V86Q114 81 90 92Q66 81 43 86Z" />
+        <path fill="#e1efff" d="M49 20Q72 18 90 31Q108 18 131 20V77Q110 77 90 87Q70 77 49 77Z" />
+        <path fill="#a5cdff" d="M49 23Q72 21 90 34V87Q70 77 49 77Z" />
+        <path fill="#c2deff" d="M90 34Q108 21 131 23V77Q110 77 90 87Z" />
+        <path fill="#4575bd" d="M111 21q5-2 10-2v20l-5-4-5 5z" />
+        <g fill="none" stroke="#183965" strokeWidth="4" strokeLinecap="round">
+          <path d="M73 48v5m34-5v5M84 59q6 7 12 0" />
+        </g>
+        <path stroke="#6d9ee1" strokeWidth="4" strokeLinecap="round" d="M64 57h5m42 0h5" />
+      </g>
+    </svg>
+  )
+}
+
+export function SettingsIcon() {
   return (
     <Icon>
-      <path d="M9 20H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h4" />
-      <path d="m16 8 4 4-4 4" />
-      <path d="M20 12H10" />
+      <path d="M3 7h4m4 0h10M3 17h10m4 0h4" />
+      <circle cx="9" cy="7" r="2" />
+      <circle cx="15" cy="17" r="2" />
+    </Icon>
+  )
+}
+
+export function AccountIcon() {
+  return (
+    <Icon>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21a8 7 0 0 1 16 0" />
     </Icon>
   )
 }

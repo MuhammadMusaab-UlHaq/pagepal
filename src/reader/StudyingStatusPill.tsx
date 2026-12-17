@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import { DownIcon } from '../components/icons.tsx'
 import { studyingStatusLabel, type StudyingStatus } from './studyingStatus.ts'
 
 interface StudyingStatusPillProps extends StudyingStatus {
@@ -87,6 +88,7 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
       >
         <span aria-hidden="true">●</span>
         <span className="studying-status-label">{label}</span>
+        <DownIcon />
       </button>
       {open && (
         <div ref={popoverRef} className="studying-pill-popover" role="dialog" aria-label="Camera controls">

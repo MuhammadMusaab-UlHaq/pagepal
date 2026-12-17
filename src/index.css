@@ -79,7 +79,7 @@ button[aria-disabled='true'] {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
+  grid-template-columns: 5rem minmax(0, 1fr);
   min-height: 100dvh;
 }
 
@@ -93,10 +93,10 @@ button[aria-disabled='true'] {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  z-index: 3;
   gap: 1rem;
   height: 100dvh;
-  padding: 1rem 0.5rem;
+  padding: 0.875rem 0.5rem;
   background: var(--bg-rail);
   border-right: 1px solid var(--hairline);
 }
@@ -106,13 +106,8 @@ button[aria-disabled='true'] {
   place-items: center;
   width: 3rem;
   height: 3rem;
-  margin: 0 auto 0.5rem;
-  border-radius: 14px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-family: 'Literata Variable', Georgia, serif;
-  font-size: 1.25rem;
-  font-weight: 700;
+  margin: 0 auto;
+  color: var(--accent);
 }
 
 .rail-links,
@@ -136,11 +131,10 @@ button[aria-disabled='true'] {
   min-height: 3.75rem;
   padding: 0.5rem 0.25rem;
   border: none;
-  border-radius: 0.75rem;
   background: none;
-  color: var(--ink-primary);
-  border-radius: 14px;
-  font-size: 0.875rem;
+  color: var(--ink-muted);
+  border-radius: 10px;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.2;
   text-align: center;
@@ -151,11 +145,36 @@ button[aria-disabled='true'] {
   background: var(--bg-subtle);
 }
 
-/* After :hover, so the current page and a switched-on toggle keep their fill. */
+.rail-actions {
+  margin-top: auto;
+}
+
+.rail-item .icon {
+  stroke-width: 1.7;
+  width: 22px;
+  height: 22px;
+}
+
 .rail-item[aria-current='page'],
-.rail-item[aria-pressed='true'] {
+.rail-item[aria-expanded='true'] {
   background: var(--accent-soft);
   color: var(--accent-text);
+}
+
+.rail-item[aria-pressed='true'] .icon {
+  fill: var(--accent-text);
+  color: var(--accent-text);
+}
+
+@media (max-height: 540px) {
+  .icon-rail, .rail-links, .rail-actions {
+    gap: 0.125rem;
+  }
+
+  .rail-item {
+    min-height: 3rem;
+    padding-block: 0.125rem;
+  }
 }
 
 .account-popover-anchor {
@@ -257,11 +276,6 @@ button[aria-disabled='true'] {
   color: var(--ink-secondary);
 }
 
-/* Clear space, so Sign out isn't pressed by mistake on the way to Dark mode */
-.rail-sign-out {
-  margin-top: 1rem;
-}
-
 /* Sign in, and the page shown when the server isn't responding */
 
 .sign-in-screen,
@@ -279,6 +293,30 @@ button[aria-disabled='true'] {
 .message-screen h1 {
   margin: 0 0 0.75rem;
   font-size: 1.75rem;
+}
+
+.sign-in-screen {
+  margin-block: clamp(1rem, 6vh, 5rem);
+  padding: 2rem 2.5rem;
+  font-size: 1rem;
+  box-shadow: 0 12px 40px #1018240a;
+}
+
+.sign-in-screen > svg {
+  color: var(--accent);
+}
+
+.sign-in-screen h1 {
+  font-family: var(--font-display);
+}
+
+.sign-in-screen .intro {
+  color: var(--muted);
+  margin: 0 0 1.5rem;
+}
+
+.sign-in-screen button.primary {
+  width: 100%;
 }
 
 .message-screen p {
@@ -313,7 +351,7 @@ button[aria-disabled='true'] {
   min-height: 3rem;
   margin-top: 0.5rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid var(--muted); /* --line is too faint to show where the field is */
+  border: 1px solid var(--muted); /* --line is too faint to show where the field is */
   border-radius: 0.5rem;
   background: var(--surface);
   color: var(--text);
@@ -347,8 +385,8 @@ button[aria-disabled='true'] {
 }
 
 .mode-switch {
-  margin: 2rem 0 0;
-  padding-top: 1.5rem;
+  margin: 1.25rem 0 0;
+  padding-top: 0.75rem;
   border-top: 1px solid var(--line);
 }
 
@@ -371,175 +409,279 @@ button.quiet {
 .library-screen {
   box-sizing: border-box;
   width: 100%;
-  max-width: 96rem;
+  max-width: 92rem;
   margin: 0 auto;
-  padding: 1.75rem 2rem 5rem;
+  padding: 2rem clamp(1rem, 4vw, 4rem) 5rem;
+  overflow-wrap: anywhere;
+  font-size: 1rem;
 }
 
 .library-screen h1 {
-  margin: 0 0 0.25rem;
-  font-family: var(--font-display);
-  font-size: 1.85rem;
+  margin: 0;
+  font: 600 1.95rem/1.3 var(--font-display);
+  letter-spacing: -0.035em;
+}
+
+.library-header,
+.library-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
 }
 
 .library-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1.5rem;
   margin-bottom: 1.5rem;
+  padding-bottom: 1.4rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.library-header > div,
+.library-tools h2 {
+  margin-right: auto;
 }
 
 .library-header .account-line {
-  margin: 0;
-  color: var(--ink-muted);
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+}
+
+.library-screen :is(.primary, .add-result button, .empty-filter button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.625rem;
+  padding: 0.45rem 1rem;
+  font-size: 0.925rem;
+}
+
+.library-header svg,
+.library-view svg,
+.remove-button svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.library-search {
+  position: relative;
+  width: min(21rem, 100%);
+}
+
+.library-search svg {
+  position: absolute;
+  left: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.library-search input,
+.library-tools select {
+  box-sizing: border-box;
+  min-height: 2.625rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.library-search input {
+  width: 100%;
+  padding-left: 2.6rem;
+}
+
+.library-search input::placeholder {
+  color: var(--muted);
 }
 
 .continue-reading {
-  box-sizing: border-box;
-  margin: 0 0 2rem;
-  padding: 1rem 1.5rem;
-  border-radius: 12px;
-  background: var(--bg-surface);
+  display: grid;
+  grid-template-columns: 4.75rem minmax(0, 1fr) auto;
+  gap: 0.25rem 1.4rem;
+  align-items: center;
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.6rem;
+  border-radius: 0.9rem;
+  background: var(--accent-soft);
+}
+
+.continue-reading .book-cover {
+  grid-row: 1 / 5;
+}
+
+.continue-reading button {
+  grid-column: 3;
+  grid-row: 1 / 5;
 }
 
 .continue-eyebrow {
-  margin: 0 0 0.5rem;
-  color: var(--sage-text);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  margin: 0;
+  color: var(--accent-text);
+  font-size: 0.73rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 .continue-reading h2 {
-  margin: 0 0 0.5rem;
-  font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 1.25;
+  margin: 0;
+  font: 600 1.3rem/1.35 var(--font-display);
 }
 
 .continue-status {
-  margin: 0 0 1rem;
+  margin: 0;
   color: var(--ink-secondary);
+  font-size: 0.86rem;
 }
 
 .reading-progress {
-  width: min(28rem, 100%);
-  height: 6px;
-  margin: 0 0 1.25rem;
+  width: min(24rem, 100%);
+  height: 4px;
+  margin-top: 0.35rem;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--sage-soft);
+  background: var(--accent-soft);
 }
 
 .reading-progress span {
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: var(--sage-fill);
+  background: var(--accent);
 }
 
 .library-tools {
-  display: flex;
-  flex-wrap: wrap;
+  margin-bottom: 1.45rem;
   gap: 0.75rem;
-  margin: 0 0 1rem;
 }
 
-.library-tools label:first-child {
-  flex: 1 1 16rem;
+.library-tools h2 {
+  margin-block: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
 }
 
-.library-tools button[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
+.library-tools h2 span {
+  margin-left: 0.35rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
 }
 
-.library-tools input {
-  width: 100%;
+.library-view {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface);
 }
 
-.library-tools input,
-.library-tools select {
-  box-sizing: border-box;
-  min-height: 48px;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--ink-muted);
-  border-radius: 8px;
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-  font: inherit;
+.library-view button,
+.doc-list .remove-button {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+}
+
+.library-view button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .doc-list {
-  display: flex;
-  flex-direction: column;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--hairline);
   list-style: none;
 }
 
 .doc-list-item {
   position: relative;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.75rem 1.5rem;
-  min-height: 6.5rem;
-  padding: 1rem 0;
-  border-bottom: 1px solid var(--hairline);
+  gap: 1rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.doc-copy h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.doc-copy .open-button {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-radius: 0;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--text);
   background: transparent;
 }
 
-.doc-list-item:focus-within {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 3px;
-  border-radius: 0.5rem;
-}
-
-.doc-list-item button:focus-visible {
-  outline-offset: -3px;
-}
-
-.doc-copy {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.doc-copy h2 {
-  margin: 0 0 0.25rem;
-  font-family: var(--font-display);
-  font-size: 1.25rem;
+.doc-copy .open-button:hover {
+  color: var(--accent-text);
 }
 
 .doc-copy p {
-  margin: 0;
-  color: var(--ink-muted);
-}
-
-.doc-actions {
-  display: flex;
-  gap: 0.75rem;
-  flex: 0 0 auto;
-  margin-left: auto;
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 
 .shelf-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
   align-items: start;
-  gap: 2rem 1.75rem;
-  border: 0;
+  gap: 2rem clamp(1.5rem, 2.6vw, 2.5rem);
 }
 
 .shelf-grid .doc-list-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.55rem;
+  grid-template-columns: minmax(0, 1fr) 2.25rem;
+  align-items: start;
+  gap: 0.9rem 0.15rem;
   padding: 0;
   border: 0;
+}
+
+.shelf-grid .book-cover,
+.shelf-grid .doc-copy {
+  grid-column: 1 / -1;
+}
+
+.shelf-grid .doc-copy {
+  grid-row: 2;
+}
+
+.shelf-grid h3 {
+  padding-right: 2rem;
+  font-size: 0.95rem;
+}
+
+.shelf-grid .remove-button {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: end;
+  margin: -0.55rem -0.5rem 0 0;
 }
 
 .book-cover,
@@ -549,66 +691,72 @@ button.quiet {
   width: 100%;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  border-radius: 6px;
-  background: var(--tint);
-  color: var(--muted);
+  border-radius: 0.35rem;
 }
 
 .book-cover {
+  position: relative;
   grid-template: 100% / 100%;
   place-items: center;
-  box-shadow: 0 3px 10px #0002;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  box-shadow: 0 1px 2px #0002, 0 5px 12px -4px #0003;
+  container-type: inline-size;
+}
+
+.book-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0002, transparent 2%, #0001 4%, transparent 7%);
+  box-shadow: inset 0 0 0 1px #0001;
+}
+
+.book-cover span {
+  padding: 12%;
+  font: 600 11cqw/1.35 var(--font-display);
+  text-align: center;
 }
 
 .book-cover img {
   width: 100%;
   height: 100%;
+  background: white;
   object-fit: contain;
 }
 
 .add-cover {
   border: 1px dashed var(--muted);
+  gap: 0.6rem;
+  justify-items: center;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--muted);
 }
 
-.add-cover span {
-  font-size: 2rem;
-}
-
-.shelf-grid .doc-list-item:hover .book-cover,
+.doc-list-item:has(.open-button:is(:hover, :focus-visible)) .book-cover,
 .add-cover:hover {
   outline: 2px solid var(--accent);
-}
-
-.shelf-grid h2 {
-  min-height: 2.8rem;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font: 600 1rem/1.4 'Lexend Variable', sans-serif;
-}
-
-.shelf-grid p,
-.shelf-grid .doc-actions {
-  font-size: 0.875rem;
+  outline-offset: 3px;
 }
 
 .shelf-grid progress {
   display: block;
   width: 100%;
-  height: 0.5rem;
-  margin-block: 0.4rem;
-  accent-color: var(--accent);
+  height: 4px;
+  margin-top: 0.55rem;
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  overflow: hidden;
 }
 
-.shelf-grid .doc-actions {
-  justify-content: space-between;
-  margin: 0;
+.shelf-grid progress::-webkit-progress-bar {
+  background: var(--accent-soft);
 }
 
-.shelf-grid button:not(.add-cover) {
-  padding: 0.25rem 0.5rem;
-  border: 0;
+.shelf-grid progress::-webkit-progress-value {
+  background: var(--accent);
 }
 
 .add-result:has(.status:empty):not(:has(button)) {
@@ -616,47 +764,64 @@ button.quiet {
   margin: 0;
 }
 
-@media (min-width: 900px) {
+@media (max-width: 780px) {
+  .library-search {
+    order: 1;
+    width: 100%;
+  }
+
   .continue-reading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 2rem;
-    overflow-wrap: anywhere;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
   }
 
-  .continue-reading > button {
-    grid-column: 2;
-    grid-row: 1 / 5;
-    align-self: center;
-  }
-
-  .continue-reading .reading-progress {
-    margin: 0;
+  .continue-reading button {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    justify-content: center;
+    margin-top: 0.75rem;
   }
 }
 
 .no-text-badge {
-  display: inline-flex;
-  align-items: center;
-  min-height: 48px;
-  margin-top: 0.25rem;
-  padding: 0 0.75rem;
-  border-radius: 999px;
+  display: inline-block;
+  margin-top: 0.35rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.8rem;
   background: var(--ochre-soft);
   color: var(--ochre-text);
 }
 
 .empty-shelf,
 .empty-filter {
-  padding: 2rem 0;
-  border: 0;
-  background: transparent;
-  text-align: left;
+  padding: 4rem 1rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.empty-shelf {
+  margin-block: 2rem;
+  padding-block: clamp(4rem, 13vh, 9rem);
+  border: 1px dashed var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.pagepal-welcome {
+  display: block;
+  width: 11rem;
+  margin-inline: auto;
+  color: var(--accent-text);
 }
 
 .empty-shelf h2 {
-  margin: 0 0 1rem;
-  font-family: var(--font-display);
+  margin: 1rem 0 0;
+  font: 600 1.5rem/1.4 var(--font-display);
+  color: var(--text);
+}
+
+.empty-shelf p {
+  margin: 0.5rem 0 1.5rem;
 }
 
 .drop-overlay {
@@ -699,18 +864,10 @@ button.quiet {
   inset: 0;
 }
 
-/* Positioned, so it sits above Open's ::after; and quieter than Open */
+/* The separate remove action must sit above Open's stretched hit area. */
 .remove-button {
   position: relative;
   z-index: 1;
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-
-@media (max-width: 640px) {
-  .doc-copy {
-    flex-basis: 100%;
-  }
 }
 
 dialog {
@@ -867,7 +1024,7 @@ dialog p {
 }
 
 .reader-layout.buddy-collapsed {
-  grid-template-columns: minmax(0, 1fr) 8rem;
+  grid-template-columns: minmax(0, 1fr) 6.25rem;
 }
 
 .reader-main {
@@ -893,7 +1050,7 @@ dialog p {
   align-items: center;
   padding: 0.5rem 0.75rem;
   background: var(--surface);
-  font-size: 0.94rem;
+  font-size: 0.875rem;
   flex-wrap: wrap;
   gap: 0.5rem;
   min-width: 0;
@@ -907,11 +1064,31 @@ dialog p {
   text-overflow: ellipsis;
 }
 
+.reader-title-row button,
+.control-bar button {
+  min-height: 2.625rem;
+  padding-inline: 0.75rem;
+  border-width: 1px;
+}
+
+.reader-title-row .icon,
+.control-bar .icon,
+.buddy-column .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
 .focus-mode-toggle {
   flex: none;
-  min-width: 7rem;
-  padding-inline: 0.75rem;
+  border-color: transparent;
+  color: var(--ink-secondary);
   white-space: nowrap;
+}
+
+.focus-mode-toggle[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
 }
 
 .studying-pill-anchor {
@@ -925,12 +1102,10 @@ dialog p {
   align-items: center;
   gap: 0.5rem;
   box-sizing: border-box;
-  max-width: min(32rem, 48vw);
-  min-height: 3rem;
-  padding-inline: 0.875rem;
-  border: 1px solid var(--hairline);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
+  max-width: min(30rem, 40vw);
+  border: 1px solid transparent;
+  color: var(--ink-secondary);
+  font-weight: 500;
   font-size: 0.875rem;
   line-height: 1.25;
   white-space: nowrap;
@@ -938,7 +1113,7 @@ dialog p {
 
 .studying-status-pill > span:first-child {
   flex: none;
-  color: var(--sage-text);
+  color: var(--accent-text);
 }
 
 .studying-status-pill[aria-expanded='true'] {
@@ -948,8 +1123,8 @@ dialog p {
 }
 
 .studying-status-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-align: left;
 }
 
 .studying-pill-popover {
@@ -960,7 +1135,8 @@ dialog p {
   display: grid;
   gap: 0.5rem;
   box-sizing: border-box;
-  width: min(30rem, calc(100vw - 3rem));
+  width: min(19rem, 40vw);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
   padding: 1rem;
   border: 1px solid var(--hairline);
   border-radius: 0.75rem;
@@ -972,7 +1148,6 @@ dialog p {
   margin: 0.25rem 0 0;
   color: var(--ink-secondary);
   font-size: 0.875rem;
-  white-space: nowrap;
 }
 
 .reader-progress {
@@ -980,13 +1155,13 @@ dialog p {
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--sage-soft);
+  background: var(--accent-soft);
 }
 
 .reader-progress span {
   display: block;
   height: 100%;
-  background: var(--sage-fill);
+  background: var(--accent);
 }
 
 .page-area {
@@ -1092,14 +1267,14 @@ dialog p {
 .control-bar {
   display: flex;
   flex-wrap: wrap;
-  font-size: 0.94rem;
+  font-size: 0.875rem;
   background: var(--surface);
   align-items: center;
   box-sizing: border-box;
   flex: none;
   min-height: 3.75rem;
   gap: 0.25rem 0.5rem;
-  padding: 0.25rem;
+  padding: 0.375rem 0.75rem;
 }
 
 .page-zoom-controls {
@@ -1111,12 +1286,10 @@ dialog p {
   flex-wrap: nowrap;
   align-items: center;
   flex: none;
-  gap: 0.25rem;
+  gap: 0.125rem;
 }
 
-.view-controls,
-.navigate-controls,
-.page-zoom-controls {
+.view-controls {
   padding-right: 0.375rem;
   border-right: 1px solid var(--hairline);
 }
@@ -1181,22 +1354,27 @@ dialog p {
   color: var(--on-accent);
 }
 
-/* Quiet tools, so the pages stay what stands out */
-.control-bar button,
 .find-bar button {
   border: 1px solid var(--line);
 }
 
-.control-bar button:not(.icon-button) {
-  padding-inline: 0.875rem;
+.control-bar button {
+  border-color: transparent;
+  color: var(--ink-secondary);
+  font-weight: 500;
+  padding-inline: 0.625rem;
 }
 
-/* After the global button rule. Only pressed options and open panels are filled, as in the rail. */
+.control-bar button.icon-button {
+  width: 2.625rem;
+  padding: 0;
+}
+
 .control-bar button[aria-pressed='true'],
 .control-bar button[aria-expanded='true'] {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 650;
 }
 
 /* In Text view the PDF's own controls keep their space, so nothing in the bar or above it moves. Hidden like
@@ -1205,18 +1383,14 @@ dialog p {
   visibility: hidden;
 }
 
-/* The two options touch, so they read as one choice. */
 .view-switch {
   display: flex;
+  border-radius: 0.625rem;
+  background: var(--page);
 }
 
 .view-switch button {
-  border-radius: 0.5rem 0 0 0.5rem;
-}
-
-.view-switch :is(button + button, .tip-anchor button) {
-  border-left-width: 0;
-  border-radius: 0 0.5rem 0.5rem 0;
+  min-width: 3.5rem;
 }
 
 .icon-button {
@@ -1239,7 +1413,7 @@ dialog p {
   box-sizing: border-box;
   min-height: 3rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid var(--muted); /* --line is too faint to show where the field is */
+  border: 1px solid var(--muted); /* --line is too faint to show where the field is */
   border-radius: 0.5rem;
   background: var(--surface);
   color: var(--text);
@@ -1247,7 +1421,12 @@ dialog p {
 }
 
 .page-input {
-  width: 4.5rem;
+  width: 3.75rem;
+  min-height: 2.5rem;
+  padding-inline: 0.25rem;
+  border: 1px solid var(--line);
+  background: var(--page);
+  margin-right: 0.375rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1258,24 +1437,24 @@ dialog p {
   font-variant-numeric: tabular-nums;
 }
 
-/* The session buttons, at the right end of the bar */
-/* Room for the widest pair, Resume and End session, so a new label or the second button showing never moves
-   anything else in the bar. The wide gap keeps End session from being hit instead of Pause. */
 .session-controls {
   display: flex;
   justify-content: flex-end;
-  gap: 1.5rem;
-  min-width: 14em;
+  margin-left: auto;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
 }
 
-/* As wide as "Start session" whatever it says, so End session never appears under a pointer that was on it */
+.session-controls button:not(.primary) {
+  border-color: var(--line);
+  color: var(--text);
+}
+
 .session-controls .session-main {
-  min-width: 7.5em;
-}
-
-/* After the bar's quiet border: Start session is the one filled button in the bar */
-.session-controls button.primary {
-  border-color: var(--accent);
+  min-width: 8.75em;
 }
 
 /* At the bar's right end the reason opens leftwards, so it stays on screen */
@@ -1406,20 +1585,18 @@ a.outline-item {
 .buddy-column {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
   min-height: 0;
+  min-width: 0;
   background: var(--surface);
-  padding: 0.5rem;
   border-left: 1px solid var(--line);
-  font-size: 1rem;
-  overflow-y: auto; /* on a short screen the whole column scrolls, so nothing in it is ever cut off */
+  font-size: 0.9375rem;
+  overflow-y: auto;
 }
 
 .buddy-column-content {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.5rem;
   min-height: 0;
 }
 
@@ -1427,39 +1604,112 @@ a.outline-item {
   display: none;
 }
 
+.buddy-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.5rem 0.5rem 1.25rem;
+  font-weight: 650;
+  border-bottom: 1px solid var(--line);
+}
+
+.buddy-header span {
+  gap: 0.625rem;
+}
+
+.buddy-header span .icon {
+  color: var(--accent-text);
+}
+
 .buddy-collapse-toggle {
-  min-height: 3rem;
-  padding-inline: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  min-width: 2.625rem;
+  min-height: 2.625rem;
+  color: var(--muted);
+  border: none;
+}
+
+.collapsed .buddy-header {
+  padding: 0.5rem;
+}
+
+.collapsed .buddy-collapse-toggle {
+  flex-direction: column;
+  width: 100%;
+  font-size: 0.8125rem;
 }
 
 .buddy-dock-badge {
+  overflow-wrap: anywhere;
   margin: 0;
-  padding: 0.5rem;
+  padding: 0.5rem 0.25rem;
   border: 1px solid var(--hairline);
   border-radius: 0.5rem;
-  background: var(--sage-soft);
-  color: var(--sage-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
   font-size: 0.875rem;
   text-align: center;
-}
-
-.buddy-column.collapsed {
-  gap: 0.5rem;
 }
 
 .buddy-card,
 .messages,
 .chat {
-  padding: 0.875rem;
-  background: var(--surface);
+  padding: 1.25rem;
+}
+
+.messages,
+.chat {
   border-top: 1px solid var(--line);
 }
 
 .buddy-card h2,
 .messages h2,
 .chat h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.375rem;
+  margin: 0 0 0.375rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.buddy-card .pagepal-welcome {
+  width: 8.75rem;
+  margin-bottom: 0.625rem;
+}
+
+.buddy-card:has(.pagepal-welcome) {
+  text-align: center;
+  background: linear-gradient(var(--accent-soft), transparent);
+}
+
+.buddy-card:has(.pagepal-welcome) h2 {
+  font: 600 1.25rem/1.35 var(--font-display);
+}
+
+.buddy-card:has(.pagepal-welcome) .camera-status,
+.buddy-card:has(.pagepal-welcome) .camera-actions {
+  justify-content: center;
+}
+
+@media (max-height: 710px), (max-width: 1150px) {
+  .buddy-card .pagepal-welcome {
+    display: none;
+  }
+}
+
+.buddy-note {
+  display: block;
+  margin-top: 1.25rem;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+
+.buddy-note strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text);
+  font-weight: 600;
 }
 
 .buddy-card p {
@@ -1469,9 +1719,13 @@ a.outline-item {
 
 /* The camera's status in words, and its on/off button */
 .camera-row {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.camera-actions button {
+  padding-inline: 0.625rem;
+  border-width: 1px;
 }
 
 .buddy-card .camera-status {
@@ -1484,7 +1738,7 @@ a.outline-item {
 .camera-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.5rem;
   margin-top: 0.75rem;
 }
 
@@ -1751,14 +2005,35 @@ dialog .camera-live {
   width: 58%;
 }
 
-/* Ask your buddy: below Messages, folded to one button until opened. Open, it takes its own height, and the
-   column scrolls if that's more than fits. */
+/* Long answers scroll separately so the chat toggle and camera controls remain reachable. */
+.buddy-column-content:has(.chat.open) .pagepal-welcome {
+  display: none;
+}
+
+.buddy-column-content:has(.chat.open) .messages {
+  min-height: 7rem;
+}
+
+.chat.open {
+  display: flex;
+  flex-direction: column;
+  max-height: 60dvh;
+  padding: 0.875rem 1rem;
+}
+
+.chat.open #chat-body {
+  overflow: auto;
+  padding: 0.375rem;
+  margin: -0.375rem;
+}
+
+
 .chat {
   flex: 0 0 auto;
 }
 
 .chat:not(.open) {
-  padding: 0.5rem;
+  padding: 0.75rem 1rem;
 }
 
 .chat h2 {
@@ -1770,6 +2045,10 @@ dialog .camera-live {
 }
 
 .chat-toggle {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: none;
+  padding-inline: 1rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1808,7 +2087,7 @@ dialog .camera-live {
   min-height: 3rem;
   margin-top: 0.5rem;
   padding: 0.5rem 0.75rem;
-  border: 2px solid var(--muted); /* as .field input: --line is too faint to show where the field is */
+  border: 1px solid var(--muted); /* as .field input: --line is too faint to show where the field is */
   border-radius: 0.5rem;
   background: var(--surface);
   color: var(--text);
@@ -1817,6 +2096,8 @@ dialog .camera-live {
 }
 
 .chat-form .field-hint {
+  font-size: 0.875rem;
+  line-height: 1.5;
   margin: 0.25rem 0 0.75rem;
 }
 
@@ -1936,7 +2217,7 @@ dialog .camera-live {
 }
 
 .mic-level-step.active {
-  background: var(--sage-fill);
+  background: var(--accent);
 }
 .quiz-results {
   margin: 0 0 1rem;

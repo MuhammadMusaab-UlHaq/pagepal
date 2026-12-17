@@ -3,21 +3,21 @@
 
   --font-display: 'Literata Variable', Georgia, serif;
 
-  --bg-canvas: light-dark(#F4EFE6, #222222);
-  --bg-surface: light-dark(#FAF7F2, #2E2E2E);
-  --bg-subtle: light-dark(#ECE4D7, #393939);
-  --bg-rail: light-dark(#EFE9DE, #262626);
+  --bg-canvas: light-dark(#F7F7F5, #171A20);
+  --bg-surface: light-dark(#FFFFFF, #1F232B);
+  --bg-subtle: light-dark(#EBEDEF, #2A303B);
+  --bg-rail: light-dark(#F0F1F2, #12151B);
   --hairline: light-dark(rgba(36, 31, 28, 0.10), rgba(239, 234, 226, 0.10));
 
-  --ink-primary: light-dark(#241F1C, #EAEAEA);
-  --ink-secondary: light-dark(#4B433D, #C7C7C7);
-  --ink-muted: light-dark(#574F48, #C2C2C2);
+  --ink-primary: light-dark(#1C2430, #F1F3F8);
+  --ink-secondary: light-dark(#394452, #CFD5DF);
+  --ink-muted: light-dark(#4F5865, #AEB9CA);
 
-  --accent-text: light-dark(#23568A, #94C5F8);
-  --accent-fill: light-dark(#275F96, #94C5F8);
-  --accent-on-fill: light-dark(#FAF7F2, #222222);
-  --accent-soft: light-dark(rgba(39, 95, 150, 0.13), rgba(148, 197, 248, 0.16));
-  --focus-ring: light-dark(#23568A, #94C5F8);
+  --accent-text: light-dark(#244F8B, #98C5FF);
+  --accent-fill: light-dark(#245795, #98C5FF);
+  --accent-on-fill: light-dark(#FFFFFF, #171A20);
+  --accent-soft: light-dark(rgba(39, 95, 150, 0.13), rgba(152, 197, 255, 0.13));
+  --focus-ring: light-dark(#244F8B, #98C5FF);
 
   --sage-text: light-dark(#47543A, #B6CBA5);
   --sage-fill: light-dark(#566447, #96A684);

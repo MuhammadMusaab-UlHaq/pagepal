@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
 import { accountSignal, addDoc, ApiError, getMe, thumbnailUrl, listDocs, removeDoc, UNREACHABLE_MESSAGE } from '../api.ts'
 import { MAX_PDF_MB } from '../limits.ts'
+import { PagePalWelcome, ZoomInIcon } from '../components/icons.tsx'
 import { computeReadingProgress, filterAndSortDocs, formatRelativeTime } from '../library/libraryHelpers.ts'
 import { PdfReadError, readPdf, type ReadFailure } from '../pdf/readPdf.ts'
 import { navigate, readerPath } from '../router.ts'
@@ -104,7 +105,6 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       event.preventDefault()
       dragDepth.current += 1
       setDropping(true)
-      setStatus('Drop a PDF to add it to your shelf')
     }
     const dragOver = (event: DragEvent) => {
       if (removeDialogOpen() || !isFileDrag(event)) return
@@ -217,7 +217,19 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
           <h1 ref={headingRef} tabIndex={-1}>Your library</h1>
           <p className="account-line">Signed in as {username}</p>
         </div>
-        <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Add a PDF</button>
+        {docs && !empty && (
+          <label className="library-search">
+            <span className="visually-hidden">Search by title</span>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="10.5" cy="10.5" r="7" />
+              <path d="m16 16 5 5" />
+            </svg>
+            <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Search by title" />
+          </label>
+        )}
+        <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>
+          <ZoomInIcon /> Add a PDF
+        </button>
       </header>
       <input
         ref={inputRef}
@@ -239,17 +251,16 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
         <p role="status">Loading your library…</p>
       ) : empty ? (
         <section className="empty-shelf">
+          <PagePalWelcome />
           <h2>Your shelf is empty</h2>
-          <button type="button" className="primary" onClick={chooseFile}>Add a PDF</button>
+          <p>Drop a PDF here or choose one from your laptop.</p>
+          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Choose a PDF</button>
         </section>
       ) : (
         <>
           {hero && !query && <ContinueReading doc={hero} now={now} />}
           <div className="library-tools">
-            <label>
-              <span className="visually-hidden">Search by title</span>
-              <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Search by title…" />
-            </label>
+            <h2>{query.trim() ? 'Search results' : 'All PDFs'} <span>{displayed.length}</span></h2>
             <label>
               <span className="visually-hidden">Sort PDFs</span>
               <select value={sortBy} onChange={(event) => changeSort(event.target.value as 'lastRead' | 'title' | 'addedAt')}>
@@ -258,9 +269,20 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
                 <option value="addedAt">Recently added</option>
               </select>
             </label>
-            <div className="view-switch" role="group" aria-label="Library view">
-              <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}>Grid</button>
-              <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}>List</button>
+            <div className="library-view" role="group" aria-label="Library view">
+              <button type="button" title="Grid" aria-label="Grid" aria-pressed={grid} onClick={() => setGrid(true)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <rect x="3" y="3" width="7" height="7" rx="1" />
+                  <rect x="14" y="3" width="7" height="7" rx="1" />
+                  <rect x="3" y="14" width="7" height="7" rx="1" />
+                  <rect x="14" y="14" width="7" height="7" rx="1" />
+                </svg>
+              </button>
+              <button type="button" title="List" aria-label="List" aria-pressed={!grid} onClick={() => setGrid(false)}>
+                <svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h1m4 0h13M3 12h1m4 0h13M3 19h1m4 0h13" />
+                </svg>
+              </button>
             </div>
           </div>
           <p className="visually-hidden" role="status" aria-live="polite">{listStatus}</p>
@@ -277,36 +299,36 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
             <ul className={grid ? 'doc-list shelf-grid' : 'doc-list'}>
               {displayed.map((doc) => (
                 <li key={doc.id} className="doc-list-item">
-                  {grid && (
-                    <div className="book-cover" aria-hidden="true">
-                      {doc.hasThumbnail ? <img loading="lazy" src={thumbnailUrl(doc.id)} alt="" /> : 'PDF'}
-                    </div>
-                  )}
+                  <BookCover doc={doc} />
                   <div className="doc-copy">
-                    <h2 title={doc.name}>{doc.name}</h2>
+                    <h3>
+                      <button type="button" className="open-button" title={doc.name} onClick={() => navigate(readerPath(doc.id))}>
+                        <span className="visually-hidden">{doc.lastReadAt === null ? 'Open' : 'Resume'} </span>
+                        {doc.name}
+                      </button>
+                    </h3>
                     {grid && doc.currentPage !== null && doc.pageCount > 0 && (
                       <progress value={doc.currentPage} max={doc.pageCount} aria-label="Reading progress" />
                     )}
                     <p>
                       {doc.lastReadAt === null
-                        ? 'Not started yet'
+                        ? 'Not started'
                         : formatRelativeTime(doc.lastReadAt, now, navigator.language)}
                       {doc.currentPage !== null && doc.pageCount > 0 && ` · Page ${doc.currentPage} of ${doc.pageCount}`}
                     </p>
                     {doc.paragraphCount === 0 && <span className="no-text-badge">no readable text</span>}
                   </div>
-                  <div className="doc-actions">
-                    <button type="button" className="open-button" onClick={() => navigate(readerPath(doc.id))}>
-                      {doc.lastReadAt === null ? 'Open' : 'Resume'}
-                    </button>
-                    <button type="button" className="remove-button" onClick={() => setToRemove(doc)}>Remove</button>
-                  </div>
+                  <button type="button" className="remove-button" title="Remove" aria-label={`Remove ${doc.name}`} onClick={() => setToRemove(doc)}>
+                    <svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                    </svg>
+                  </button>
                 </li>
               ))}
               {grid && !query && (
                 <li>
                   <button type="button" className="add-cover" aria-disabled={adding || undefined} onClick={chooseFile}>
-                    <span aria-hidden="true">+</span>Add a PDF
+                    <ZoomInIcon />Add a PDF
                   </button>
                 </li>
               )}
@@ -335,16 +357,25 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   )
 }
 
+function BookCover({ doc }: { doc: DocSummary }) {
+  return (
+    <div className="book-cover" aria-hidden="true">
+      {doc.hasThumbnail ? <img loading="lazy" src={thumbnailUrl(doc.id)} alt="" /> : <span>{doc.name}</span>}
+    </div>
+  )
+}
+
 function ContinueReading({ doc, now }: { doc: DocSummary; now: number }) {
   const progress = computeReadingProgress(doc.currentPage, doc.pageCount)
   return (
     <section className="continue-reading" aria-label="Continue reading">
-      <p className="continue-eyebrow">CONTINUE READING</p>
+      <BookCover doc={doc} />
+      <p className="continue-eyebrow">Last opened</p>
       <h2>{doc.name}</h2>
       <p className="continue-status">
         {doc.currentPage === null
-          ? `Left off ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`
-          : `Page ${doc.currentPage} of ${doc.pageCount} · Left off ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`}
+          ? formatRelativeTime(doc.lastReadAt, now, navigator.language)
+          : `Page ${doc.currentPage} of ${doc.pageCount} · ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`}
       </p>
       {progress !== null && (
         <div className="reading-progress" aria-label={`${Math.round(progress * 100)} percent read`}>
