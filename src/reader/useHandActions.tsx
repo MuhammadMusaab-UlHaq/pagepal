@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { handGazeTarget } from '../attention/camera.ts'
 import type { HandCommand } from '../attention/handCommands.ts'
 import type { ParagraphRect } from '../attention/gaze.ts'
@@ -68,7 +68,7 @@ export function useHandActions(
       },
       opts,
     )
-    for (const name of ['blur', 'resize', 'visibilitychange']) window.addEventListener(name, cancel, opts)
+    for (const name of ['blur', 'resize', 'visibilitychange']) window.addEventListener(name, cancel, { ...opts, capture: name !== 'blur' })
     window.addEventListener(
       'pointerdown',
       (event) => {
@@ -112,7 +112,7 @@ export function useHandActions(
       )
   }
 
-  const gesture = useEffectEvent((command: HandCommand) => {
+  function gesture(command: HandCommand) {
     if (!active) return
     const { kind } = command
     if (kind === 'clear') {
@@ -196,7 +196,7 @@ export function useHandActions(
       return
     }
     setPending({ kind: kind === 'victory' ? 'Bookmark' : 'Explain', id, rect, excerpt: text.slice(0, 120) })
-  })
+  }
 
   const rect = pending?.rect
   const ui = active && (

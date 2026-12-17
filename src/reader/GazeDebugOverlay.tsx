@@ -159,7 +159,9 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
     switch (data.status) {
       case 'loading': return 'Loading the local hand model…'
       case 'failed': return 'Tracking failed. Close hand controls and try again.'
-      case 'slow': return 'Tracking stopped because camera performance dropped.'
+      case 'lag': return 'Waiting for a fresh camera frame.'
+      case 'pair': return 'Open both hands, pinch both and spread or bring them together.'
+      case 'release': return 'Open your hand briefly before the next sign.'
       case 'blocked': return 'Return to the reader and close menus or text fields.'
       case 'waiting':
         if (data.count > 1) return 'Two hands detected. Pinch both to zoom a PDF.'
@@ -179,7 +181,7 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
       <div><b>Hands · {data ? (practice ? 'Practice' : 'Reader') : 'Off'}</b> {data && ' · ' + data.status}</div>
       <div>{hint()}</div>
       {data && <>
-        <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />
+        {!practice && <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />}
         <div>Detected <b>{data.count}</b> · Palm <b>{data.pinch === null ? '–' : data.palmOpen ? 'open' : 'relaxed'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
         <div>Pinch <b>{data.pinch?.toFixed(2) ?? '–'}</b> · Close ≤ {PINCH_ENTER.toFixed(2)} · Release ≥ {PINCH_RELEASE}</div>
         <div>Last action <b>{data.lastAction || '–'}</b> · Moved <b>{Math.abs(Math.round(data.movedPx))} px</b></div>

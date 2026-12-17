@@ -1,7 +1,14 @@
 import { HandCommands, type Features, type HandCommand } from './handCommands.ts'
 import { drawHandFrame, type DebugFrame, handDebug, reportHand, resetHandDebug } from './handDiag.ts'
 import { subscribeHandFrames } from './camera.ts'
-import { HandIntent, STALE_MS, type Hand, type HandAction, type HandState } from './handIntent.ts'
+import {
+  HandIntent,
+  POSE_GAP_MS,
+  STALE_MS,
+  type Hand,
+  type HandAction,
+  type HandState,
+} from './handIntent.ts'
 
 const LOAD_TIMEOUT_MS = 15000
 const WORK_TIMEOUT_MS = 2000
@@ -10,11 +17,20 @@ const NORMAL_HZ = 12
 const LOW_HZ = 8
 const FRAME_WIDTH = 480
 
-export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'slow'
+export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'pair' | 'release' | 'lag'
+export interface Feedback {
+  count: number
+  pose: string
+  pinch: number | null
+  delay: number
+  rate: number
+  actualHz: number | null
+}
 
 export function trackHands(
   blocked: () => boolean,
   status: (state: HandStatus) => void,
+  feedback: (frame: Feedback) => void,
   gesture: (command: HandCommand) => void,
   action: (command: HandAction | null) => void,
 ) {
@@ -40,6 +56,8 @@ export function trackHands(
   let lastInput = -Infinity
   let sampleHz = NORMAL_HZ
   let baseline = 0
+  let lastFeedback = -Infinity
+  let recentFrames: number[] = []
   let windowStart = 0
   let fpsSum = 0
   let fpsCount = 0
@@ -48,7 +66,19 @@ export function trackHands(
   const watchdog = window.setInterval(() => {
     const now = performance.now()
     if (busy && now - lastSent > WORK_TIMEOUT_MS) fail('failed')
-    else if (ready && now - lastResult > STALE_MS && lastResult !== -Infinity) reset()
+    else if (
+      ready &&
+      now - lastResult > (intent.state === 'drag' || intent.state === 'pinch' ? STALE_MS : POSE_GAP_MS) &&
+      lastResult !== -Infinity
+    ) {
+      // A slow frame can still be in flight. Invalidating it here would starve the next result.
+      intent.reset()
+      gestures = new HandCommands()
+      gesture({ kind: 'clear' })
+      action(null)
+      lastResult = -Infinity
+      publish('lag')
+    }
   }, 30)
 
   function publish(next: HandStatus) {
@@ -56,12 +86,12 @@ export function trackHands(
     if (next !== state) status(next)
     state = next
   }
-  function reset() {
+  function reset(keepPreview = false) {
     if (import.meta.env.DEV && handDebug) {
       handDebug.latencyMs = handDebug.pinch = null
       handDebug.count = 0
     }
-    if (import.meta.env.DEV) drawHandFrame()
+    if (!keepPreview) drawHandFrame()
     gestures = new HandCommands()
     gesture({ kind: 'clear' })
     generation++
@@ -70,15 +100,24 @@ export function trackHands(
     lastResult = -Infinity
     if (ready) publish('waiting')
   }
-  function interrupt() {
-    lastInput = performance.now()
-    reset()
+  function interrupt(event: Event) {
+    const practicing =
+      !!document.querySelector('.hand-practice[open]') && !document.hidden && document.hasFocus()
+    lastInput =
+      practicing && event.target instanceof Element && event.target.closest('.practice-grid')
+        ? -Infinity
+        : performance.now()
+    reset(practicing)
   }
   function gated() {
     return document.hidden || !document.hasFocus() || performance.now() - lastInput < 300 || blocked()
   }
   for (const name of ['pointerdown', 'wheel', 'keydown', 'blur', 'visibilitychange', 'resize']) {
-    window.addEventListener(name, interrupt, { capture: true, passive: true, signal: events.signal })
+    window.addEventListener(name, interrupt, {
+      capture: name !== 'blur',
+      passive: true,
+      signal: events.signal,
+    })
   }
 
   const unsubscribe = subscribeHandFrames((video, fps) => {
@@ -101,9 +140,8 @@ export function trackHands(
         fpsCount++
         if (at - windowStart >= FPS_WINDOW_MS) {
           if (fpsSum / fpsCount < baseline * 0.9) {
-            if (sampleHz === LOW_HZ) return fail('slow')
             sampleHz = LOW_HZ
-          }
+          } else if (fpsSum / fpsCount >= baseline * 0.97) sampleHz = NORMAL_HZ
           windowStart = fpsSum = fpsCount = 0
         }
       }
@@ -125,7 +163,7 @@ export function trackHands(
               bitmap,
               at,
               generation,
-              preview: import.meta.env.DEV && !!document.querySelector('[data-hand-preview]'),
+              preview: !!document.querySelector('[data-hand-preview]'),
             },
             [bitmap],
           )
@@ -152,7 +190,7 @@ export function trackHands(
         frame?: DebugFrame
       }
   >) => {
-    if (import.meta.env.DEV && typeof data === 'object' && data.frame) {
+    if (typeof data === 'object' && data.frame) {
       if (!events.signal.aborted && data.generation === generation && !gated()) drawHandFrame(data.frame)
       data.frame.bitmap.close()
     }
@@ -166,8 +204,19 @@ export function trackHands(
     }
     busy = false
     if (data.generation !== generation) return
-    if (gated() || performance.now() - data.at > STALE_MS) return reset()
-    lastResult = data.at
+    if (gated()) return reset()
+    const delay = performance.now() - data.at
+    if (delay > STALE_MS) {
+      intent.reset()
+      gestures = new HandCommands()
+      action(null)
+      gesture({ kind: 'clear' })
+      publish('lag')
+      return
+    }
+    recentFrames = recentFrames.filter((at) => data.at - at <= 1500)
+    recentFrames.push(data.at)
+    lastResult = performance.now()
     const before = intent.state
     const command = intent.frame(data.hand, data.at)
     if (before === 'drag' && intent.state !== 'drag') action(null)
@@ -178,8 +227,38 @@ export function trackHands(
       }
       reportHand(data.hand, data.count, performance.now() - data.at, command)
     }
-    publish(intent.state)
     const other = gestures.frame(data.extra, intent.state, data.at)
+    const pair = data.extra?.pair
+    publish(
+      pair
+        ? 'pair'
+        : !data.hand
+          ? 'waiting'
+          : gestures.needsRelease && intent.state === 'ready'
+            ? 'release'
+            : intent.state,
+    )
+    if (data.at - lastFeedback >= 150 || command || (other && other.kind !== 'clear')) {
+      lastFeedback = data.at
+      feedback({
+        count: data.count,
+        delay: Math.round(delay),
+        rate: sampleHz,
+        actualHz:
+          recentFrames.length < 3
+            ? null
+            : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0])),
+        pinch: data.hand?.pinch ?? null,
+        pose: pair
+          ? pair.pinched
+            ? 'Both pinched'
+            : pair.released
+              ? 'Both open'
+              : 'Two hands'
+          : (gestures.candidate ??
+            (data.hand?.open ? 'Open palm' : data.hand ? 'Relaxed' : data.count ? 'Move closer' : 'No hand')),
+      })
+    }
     if (other) {
       if (import.meta.env.DEV && handDebug && other.kind !== 'clear') {
         handDebug.lastAction =
@@ -195,11 +274,11 @@ export function trackHands(
     unsubscribe()
     clearTimeout(timeout)
     clearInterval(watchdog)
-    if (import.meta.env.DEV) drawHandFrame()
+    drawHandFrame()
     worker.terminate()
     action(null)
   }
-  function fail(reason: 'failed' | 'slow') {
+  function fail(reason: 'failed') {
     if (events.signal.aborted) return
     stop()
     publish(reason)

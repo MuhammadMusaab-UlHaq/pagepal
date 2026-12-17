@@ -28,7 +28,7 @@ async function load() {
           : null
       const extra = features(result.landmarks, bitmap.width, bitmap.height)
       const message = { hand, at, generation, count: result.landmarks.length, extra }
-      if (import.meta.env.DEV && data.preview) {
+      if (data.preview) {
         self.postMessage({ ...message, frame: { bitmap, points: result.landmarks } }, { transfer: [bitmap] })
       } else self.postMessage(message)
     } finally {

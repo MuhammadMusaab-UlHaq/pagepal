@@ -40,8 +40,11 @@
   }
 }
 dialog.hand-practice {
-  width: min(29rem, 90vw);
-  max-height: 90dvh;
+  box-sizing: border-box;
+  max-width: none;
+  padding: 1.2rem 1.5rem;
+  width: min(55rem, 92vw);
+  max-height: 96dvh;
   overflow: auto;
 }
 .hand-practice strong {
@@ -91,26 +94,6 @@ dialog.hand-practice {
   background: #101820;
   border-radius: 12px;
 }
-@media (min-width: 900px) {
-  dialog.hand-practice[open]:has([data-hand-preview]) {
-    width: min(54rem, 92vw);
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 1rem;
-  }
-  .hand-practice:has([data-hand-preview]) > * {
-    grid-column: 1;
-  }
-  .hand-practice:has([data-hand-preview]) #hand-debug-slot {
-    grid-column: 2;
-    grid-row: 1 / span 7;
-    align-self: center;
-  }
-  .hand-practice [data-hand-preview] {
-    height: min(35vh, 270px);
-  }
-}
-
 .hand-confirm {
   position: fixed;
   z-index: 12;
@@ -146,11 +129,102 @@ dialog.hand-practice {
   border-radius: 50%;
   box-shadow: 0 0 0 2px white;
 }
-.hand-practice details {
-  margin-bottom: 0.75rem;
+
+.practice-grid {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  gap: 1.4rem;
+  margin-block: 1rem;
 }
-.hand-practice summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--accent-text);
+.practice-grid [data-hand-preview] {
+  height: clamp(120px, 27vh, 235px);
+  margin: 0;
+}
+.practice-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  margin-block: 0.6rem;
+}
+.practice-stats b {
+  width: 100%;
+  font-size: 0.95rem;
+}
+.practice-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 70% 30%;
+  background: var(--tonal);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.practice-stage .hand-sample {
+  height: 7.5rem;
+  background: none;
+}
+.practice-stage .hand-sample div {
+  height: 2.5rem;
+}
+.practice-cat {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.practice-cat span {
+  font-size: 2.5rem;
+}
+.practice-stage .hand-cursor {
+  position: absolute;
+}
+.practice-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+.practice-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+}
+.practice-list button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 0.9rem;
+  font-size: 0.88rem;
+  min-height: 2.35rem;
+  padding-block: 0.25rem;
+  text-align: left;
+}
+.practice-list button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.practice-grid p {
+  min-height: 2.6em;
+  margin: 0.75rem 0;
+}
+.practice-result {
+  background: var(--tonal);
+  padding: 0.8rem 1rem;
+  border-radius: 1rem;
+  font-size: 0.88rem;
+}
+.practice-result b {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+.hand-practice .actions {
+  background: var(--surface);
+  padding-block: 0.35rem;
+  z-index: 11;
+}
+@media (max-width: 760px) {
+  .practice-grid {
+    grid-template-columns: 1fr;
+  }
 }

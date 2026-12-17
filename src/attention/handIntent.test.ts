@@ -22,7 +22,7 @@ describe('one-hand reading', () => {
     expect(intent.frame(pinch(0.58), 500)).toBeUndefined()
     expect(intent.frame(pinch(0.59), 600)).toBeUndefined()
     expect(intent.frame({ ...pinch(0.5), pinch: 0.39 }, 700)).toEqual({ drag: 0.12 })
-    expect(intent.frame({ ...pinch(0.4), pinch: 0.47 }, 800)).toBeUndefined()
+    expect(intent.frame({ ...pinch(0.4), pinch: 0.56 }, 800)).toBeUndefined()
     expect(intent.state).toBe('waiting')
   })
   it('moves the page in both directions and stops on loss', () => {
@@ -75,4 +75,10 @@ describe('one-hand reading', () => {
     expect(hand?.x).toBeCloseTo(0.7)
     expect(hand?.pinch).toBeCloseTo(27 / 96)
   })
+})
+it('keeps a pinch when the remaining fingers stay extended', () => {
+  const intent = armed()
+  for (const at of [400, 500, 600]) intent.frame({ ...palm, pinch: 0.39 }, at)
+  expect(intent.state).toBe('pinch')
+  expect(intent.frame({ ...palm, pinch: 0.45, y: 0.5 }, 700)).toEqual({ drag: 0.12 })
 })

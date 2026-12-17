@@ -1,4 +1,4 @@
-import { PINCH_ENTER, PINCH_RELEASE, STALE_MS, type HandState } from './handIntent.ts'
+import { PINCH_ENTER, PINCH_RELEASE, POSE_GAP_MS, type HandState } from './handIntent.ts'
 
 type Point = { x: number; y: number }
 type Sign = 'up' | 'down' | 'victory' | 'point' | 'hold'
@@ -46,7 +46,8 @@ export function features(hands: Point[][], width: number, height: number): Featu
 }
 
 const SIGN_MS = 350
-const HOLD_MS = 550
+const HOLD_MS = 500
+const HOLD_DRIFT = 0.075
 const RELEASE_MS = 200
 const ZOOM_STEP = 0.085
 
@@ -61,8 +62,16 @@ export class HandCommands {
   private zoomAt = 0
   private neutralAt: number | null = null
 
+  get needsRelease() {
+    return this.locked
+  }
+
+  get candidate() {
+    return this.sign
+  }
+
   frame(f: Features | null, state: HandState, at: number): HandCommand | undefined {
-    if (!f || at - this.last > STALE_MS) {
+    if (!f || at - this.last > POSE_GAP_MS) {
       this.locked = true
       this.neutralAt = null
       this.sign = null
@@ -79,7 +88,10 @@ export class HandCommands {
         this.armed = true
         this.gap = null
       }
-      if (!this.armed || !f.pair.pinched) return { kind: 'clear' }
+      if (!this.armed || !f.pair.pinched) {
+        this.gap = null
+        return { kind: 'clear' }
+      }
       this.gap ??= f.pair.gap
       const change = f.pair.gap - this.gap
       if (Math.abs(change) < ZOOM_STEP || at - this.zoomAt < 350) return
@@ -108,7 +120,7 @@ export class HandCommands {
     if (
       sign === 'hold' &&
       this.origin &&
-      Math.hypot(f.point.x - this.origin.x, f.point.y - this.origin.y) > 0.035
+      Math.hypot(f.point.x - this.origin.x, f.point.y - this.origin.y) > HOLD_DRIFT
     ) {
       this.locked = true
       return { kind: 'clear' }

@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { handDebug, resetHandDebug } from '../attention/handDiag.ts'
 import { trackHands, type HandStatus } from '../attention/handTracking.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 import { stopSpeaking } from '../voice/speech.ts'
 import { useHandActions, type HandActions } from './useHandActions.tsx'
+import { HandPractice, type PracticeHandle } from './HandPractice.tsx'
 import './HandControls.css'
 
 interface Props {
@@ -23,7 +24,9 @@ const labels: Record<HandStatus, string> = {
   rest: 'Page turn · relax your hand',
   blocked: 'Hands paused',
   failed: 'Hand tracking unavailable. Try again or use the keyboard.',
-  slow: 'Hands stopped to keep the camera responsive.',
+  pair: 'Two hands - pinch both to zoom',
+  release: 'Open your palm between signs',
+  lag: 'Waiting for a fresh frame',
 }
 
 export function HandControls({ actions, viewport, blocked, turn }: Props) {
@@ -31,13 +34,17 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
   const [status, setStatus] = useState<HandStatus>('loading')
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLDivElement>(null)
+  const practiceRef = useRef<PracticeHandle>(null)
+  const [retry, setRetry] = useState(0)
   const enabled = mode !== 'off'
   const latestTurn = useRef(turn)
   useLayoutEffect(() => {
     latestTurn.current = turn
   }, [turn])
-  const failed = status === 'failed' || status === 'slow'
+  const failed = status === 'failed'
   const { gesture, ui } = useHandActions(actions, mode === 'live' && !blocked && !failed, viewport)
+
+  const handleGesture = useEffectEvent(gesture)
 
   useLayoutEffect(() => {
     const panel = dialog.current!
@@ -50,11 +57,9 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
 
   useEffect(() => {
     if (!enabled || blocked) return
-    const sample = strip.current
     const reader = viewport.current
-    if (!sample || !reader) return
+    if (!reader) return
     let target = reader
-    setStatus('loading')
     let raf = 0
     let remaining = 0
     let last = 0
@@ -79,7 +84,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
     }
     function glide(now: number) {
       if (
-        (target === sample) !== !!dialog.current?.open ||
+        (target !== reader) !== !!dialog.current?.open ||
         unavailable() ||
         document.hidden ||
         !document.hasFocus()
@@ -100,6 +105,9 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
     function move(command: HandAction | null) {
       if (!command) return cancel()
       const practice = !!dialog.current?.open
+      const sample = strip.current
+      if (practice && !sample) return
+      if (practice) practiceRef.current?.recognize(command)
       target = practice ? sample! : reader!
       if (!practice) stopSpeaking('reader-narration')
       if ('turn' in command) {
@@ -126,8 +134,17 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         raf = requestAnimationFrame(glide)
       }
     }
-    return trackHands(unavailable, setStatus, gesture, move)
-  }, [enabled, viewport, blocked])
+    return trackHands(
+      unavailable,
+      setStatus,
+      (frame) => practiceRef.current?.feedback(frame),
+      (command) => {
+        if (dialog.current?.open) practiceRef.current?.recognize(command)
+        else handleGesture(command)
+      },
+      move,
+    )
+  }, [enabled, viewport, blocked, retry])
 
   const live = mode === 'live'
   const label = blocked ? labels.blocked : labels[status]
@@ -137,7 +154,14 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         type="button"
         className="hand-toggle"
         aria-pressed={live && !failed}
-        title={live ? label + ' · Turn hands off' : 'Practice hand controls'}
+        disabled={!live && blocked}
+        title={
+          live
+            ? label + ' · Turn hands off'
+            : blocked
+              ? 'Close reader panels first'
+              : 'Practice hand controls'
+        }
         onClick={() => {
           setStatus('loading')
           setMode(live ? 'off' : 'practice')
@@ -157,6 +181,11 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         </svg>
         {live ? 'Hands off' : 'Hands'}
       </button>
+      {live && (
+        <button className="hand-toggle" type="button" disabled={blocked} onClick={() => setMode('practice')}>
+          Practice
+        </button>
+      )}
       {ui}
       {live && (
         <span
@@ -174,40 +203,20 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         onCancel={() => setMode('off')}
       >
         <h2 id="hand-title">Try hand controls</h2>
-        <p>
-          Rest your elbow and show one hand. Wait for “Hands ready” before moving. Only the sample will move.
-          Video stays in this browser.
-        </p>
-        <div className="hand-sample" ref={strip} tabIndex={0} aria-label="Practice scrolling">
-          {['Dawn', 'Morning', 'Noon', 'Afternoon', 'Dusk', 'Evening', 'Midnight'].map((word, i) => (
-            <div key={word}>
-              <span>0{i + 1}</span>
-              {word}
-            </div>
-          ))}
-        </div>
-        <strong role="status">{label}</strong>
-        {import.meta.env.DEV && <div id="hand-debug-slot" />}
-        <p>
-          <b>Scroll</b> · Pinch thumb and index finger, then pull up or down. Release to stop.
-        </p>
-        <p>
-          <b>Turn</b> · Swipe an open hand left to advance or right to go back. Relax between turns.
-        </p>
-        <details>
-          <summary>More gestures in the reader</summary>
-          <p>
-            Choose Point and aim with your index finger, select text by clicking a paragraph, or use
-            calibrated gaze. Hold a pinch still to explain, or show a V to bookmark. Relax your hand between
-            gestures.
-          </p>
-          <p>
-            Thumbs up previews a buddy offer. Relax and repeat to confirm. Thumbs down cancels or dismisses.
-            In PDF view, show two open hands, pinch both and spread or bring them together to zoom. In Point
-            mode, stroke the cat sideways.
-          </p>
-        </details>
+        <p>Choose a gesture for tips. Video stays on this device. Practice only affects the sample.</p>
+        {mode === 'practice' && <HandPractice ref={practiceRef} strip={strip} label={label} />}
         <div className="actions">
+          {failed && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatus('loading')
+                setRetry((n) => n + 1)
+              }}
+            >
+              Retry tracking
+            </button>
+          )}
           <button type="button" onClick={() => setMode('off')}>
             Skip
           </button>
