@@ -15,31 +15,135 @@
   }
 }
 
+/* The book and paws stay planted. Hinges use the drawing's 320 x 204 coordinates. */
+.cat-head { transform-origin: 160px 142px; }
+.cat-tail { transform-origin: 229px 181px; }
+.cat-ear { transform-origin: 102px 62px; }
+.cat-bow { transform-origin: 0 0; }
+.cat-mouth { transform-origin: 160px 115px; }
+.cat-reaction { transform-origin: 267px 57px; }
+
+.study-cat[data-pose="read"] .cat-head { translate: 0 8px; }
+.study-cat[data-pose="read"] .cat-pupil { translate: 0 7px; }
+.study-cat[data-pose="paused"] .cat-head { translate: 0 19px; }
+.study-cat[data-pose="paused"] .cat-ear { rotate: -9deg; }
+.study-cat[data-pose="quiz"] .cat-head { translate: 0 10px; rotate: -7deg; }
+.study-cat[data-pose="explain"] .cat-head { translate: 0 5px; rotate: 4deg; }
+
 @media (prefers-reduced-motion: no-preference) {
+  .cat-head {
+    transition: translate 480ms cubic-bezier(.3, 0, .24, 1.16), rotate 520ms ease-in-out;
+  }
+
+  .cat-ear { transition: rotate 450ms ease-out 90ms; }
+  .cat-pupil { transition: translate 155ms ease-out; }
+
   .study-cat:is([data-pose="none"], [data-pose="talk"]) .cat-eye {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: cat-blink 6s ease-in-out;
+    transform-origin: 122px 96px;
+    animation: cat-blink 8.4s ease-in-out infinite;
   }
 
-  .study-cat[data-pose="talk"] .cat-eye {
-    animation-iteration-count: infinite;
+  .study-cat[data-pose="none"] .cat-head {
+    animation: cat-breathe 4.3s ease-in-out infinite;
   }
 
-  .study-cat[data-pose="talk"] .cat-mouth {
-    transform-box: fill-box;
-    transform-origin: center top;
-    animation: cat-talk 0.65s ease-in-out infinite;
+  .study-cat[data-pose="none"] .cat-ear {
+    animation: cat-twitch 8.4s ease-in-out infinite;
   }
+
+  .study-cat[data-pose="none"] .cat-tail {
+    animation: cat-swish 5.6s ease-in-out infinite;
+  }
+
+  .study-cat[data-pose="paused"] .cat-head {
+    animation: cat-breathe 3.6s ease-in-out infinite;
+  }
+
+  .study-cat[data-pose="paused"] .cat-reaction {
+    animation: cat-dream 3.6s ease-in-out infinite;
+  }
+
+  .study-cat:is([data-pose="quiz"], [data-pose="explain"], [data-pose="recap"], [data-pose="ended"]) {
+    .cat-head { animation: cat-perk 650ms ease-in-out; }
+    .cat-ear { animation: cat-flick 540ms ease-in-out 120ms; }
+    .cat-bow { animation: cat-settle 600ms ease-out 175ms; }
+    .cat-tail { animation: cat-swish 950ms ease-in-out 100ms; }
+    .cat-reaction { animation: cat-pop 460ms ease-out 260ms backwards; }
+  }
+
+  .study-cat[data-pose="talk"] {
+    .cat-head { animation: cat-nod 2.9s ease-in-out infinite; }
+    .cat-mouth { animation: cat-talk ease-in-out infinite; }
+  }
+}
+
+@keyframes cat-breathe {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-2.5px) scale(1.004, 1.01); }
 }
 
 @keyframes cat-blink {
-  0%, 46%, 49%, 100% { transform: scaleY(1); }
-  47.5% { transform: scaleY(0.07); }
+  0%, 24%, 26.5%, 72%, 74.5%, 77%, 79.5%, 100% { scale: 1; }
+  25%, 73%, 78% { scale: 1 .055; }
 }
 
+@keyframes cat-twitch {
+  0%, 53%, 59%, 100% { rotate: 0deg; }
+  55% { rotate: -9deg; }
+  57% { rotate: 2deg; }
+}
+
+@keyframes cat-swish {
+  0%, 100% { rotate: 0deg; }
+  36% { rotate: -15deg; }
+  76% { rotate: 3deg; }
+}
+
+/* Compress before lifting, then let the ears and ribbon catch up. */
+@keyframes cat-perk {
+  0%, 100% { transform: none; }
+  23% { transform: translateY(4px) scale(1.025, .955); }
+  55% { transform: translateY(-3px) scale(.99, 1.015); }
+  82% { transform: translateY(1px); }
+}
+
+@keyframes cat-flick {
+  0%, 100% { rotate: 0deg; }
+  35% { rotate: -12deg; }
+  70% { rotate: 3deg; }
+}
+
+@keyframes cat-settle {
+  0%, 100% { rotate: 0deg; }
+  28% { rotate: 13deg; }
+  60% { rotate: -7deg; }
+  84% { rotate: 3deg; }
+}
+
+@keyframes cat-pop {
+  0% { transform: scale(0); }
+  62% { transform: scale(1.18) rotate(6deg); }
+  100% { transform: scale(1); }
+}
+
+@keyframes cat-dream {
+  0%, 100% { opacity: 0; }
+  25%, 70% { opacity: 1; }
+  from { transform: translate(-6px, 8px) scale(.7); }
+  to { transform: translate(6px, -10px); }
+}
+
+@keyframes cat-nod {
+  0%, 45%, 100% { transform: none; }
+  18% { transform: translate(2px, 5px) rotate(2deg); }
+  66% { transform: translate(-2px, 3px) rotate(-1.5deg); }
+}
+
+/* Speech synthesis exposes no audio amplitude. Vary the openings and leave a phrase break. */
 @keyframes cat-talk {
-  0%, 54%, 100% { transform: scaleY(0.08); }
-  23% { transform: scaleY(1); }
-  77% { transform: scaleY(0.6); }
+  0%, 16%, 38%, 56%, 80%, 100% { scale: 1 .04; }
+  7%, 46% { scale: .82 .9; }
+  21%, 63% { scale: 1 .44; }
+  27%, 69% { scale: .85 .22; }
+  32%, 74% { scale: .72 .7; }
 }

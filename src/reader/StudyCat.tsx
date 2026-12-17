@@ -9,14 +9,11 @@ interface StudyCatProps {
 }
 
 export function StudyCat({ status, help }: StudyCatProps) {
-  const { speakingKey } = useSpeech()
+  const { speakingKey, speechRate } = useSpeech()
   const pose = speakingKey !== null ? 'talk' : status === 'running' ? help ?? 'read' : status
   const sleeping = pose === 'paused'
   const happy = pose === 'ended'
   const reading = pose === 'read'
-
-  const headPose = sleeping ? 'translate(0 19)' : reading ? 'translate(0 8)'
-    : pose === 'quiz' ? 'translate(0 8) rotate(-7 160 115)' : undefined
 
   return (
     <svg className="study-cat" data-pose={pose} viewBox="0 0 320 204" aria-hidden="true"
@@ -47,18 +44,22 @@ export function StudyCat({ status, help }: StudyCatProps) {
         <use href="#cat-star" x="48" y="76" /><use href="#cat-star" x="277" y="108" />
         <circle cx="57" cy="61" r="2.5" /><circle cx="263" cy="119" r="2" />
       </g>
-      <path fill="url(#cat-ginger)" d="M216 183Q263 175 271 144C281 110 308 131 296 155Q284 188 231 190Z" />
-      <path stroke="#b4624b" strokeWidth="6" d="m272 151 10 4m-21 10 8 6" />
-      <path fill="#fff6e9" d="M271 144C281 110 308 131 296 155L290 148L285 151L282 145L276 148Z" />
+      <g className="cat-tail">
+        <path fill="url(#cat-ginger)" d="M216 183Q263 175 271 144C281 110 308 131 296 155Q284 188 231 190Z" />
+        <path stroke="#b4624b" strokeWidth="6" d="m272 151 10 4m-21 10 8 6" />
+        <path fill="#fff6e9" d="M271 144C281 110 308 131 296 155L290 148L285 151L282 145L276 148Z" />
+      </g>
       <path fill="url(#cat-fur)" d="M83 177Q89 131 138 123H181Q228 130 237 177Z" />
 
-      <g transform={headPose}>
+      <g className="cat-head">
         {[false, true].map(right => (
           <g key={String(right)} transform={right ? 'translate(320 0) scale(-1 1)' : undefined}>
-            <path fill={right ? '#806077' : 'url(#cat-ginger)'} d="M77 85C69 66 69 9 81 7Q98 3 132 38L116 73Z" />
-            <path fill="#ffafad" stroke="#ac5b65" strokeWidth="2" d="M84 66Q77 39 84 20Q97 24 115 44Z" />
-            <path fill="#fff2e0" stroke="none" d="M83 70L80 46L89 53L88 39L105 54Z" />
-            <path stroke="#fff6e6" strokeWidth="3" opacity=".8" d="M78 30Q78 19 82 13" />
+            <g className="cat-ear">
+              <path fill={right ? '#806077' : 'url(#cat-ginger)'} d="M77 85C69 66 69 9 81 7Q98 3 132 38L116 73Z" />
+              <path fill="#ffafad" stroke="#ac5b65" strokeWidth="2" d="M84 66Q77 39 84 20Q97 24 115 44Z" />
+              <path fill="#fff2e0" stroke="none" d="M83 70L80 46L89 53L88 39L105 54Z" />
+              <path stroke="#fff6e6" strokeWidth="3" opacity=".8" d="M78 30Q78 19 82 13" />
+            </g>
           </g>
         ))}
         <use href="#cat-face" fill="url(#cat-fur)" stroke="none" />
@@ -81,7 +82,7 @@ export function StudyCat({ status, help }: StudyCatProps) {
               <g className="cat-eye" transform={reading ? 'translate(0 13) scale(1 .91)' : undefined}>
                 <ellipse cx="122" cy="91" rx="17.5" ry="20" fill="url(#cat-eye)" />
                 <path strokeWidth="4" d="M101 78L107 82Q118 61 136 78" />
-                <ellipse cx="124" cy={reading ? 95 : 88} rx="11" ry="14" fill="#271d32" stroke="none" />
+                <ellipse className="cat-pupil" cx="124" cy="88" rx="11" ry="14" fill="#271d32" stroke="none" />
                 <g stroke="none" fill="white">
                   <circle cx={right ? 129 : 115} cy="81" r="6.2" />
                   <circle cx={right ? 113 : 131} cy="96" r="2.7" />
@@ -94,16 +95,18 @@ export function StudyCat({ status, help }: StudyCatProps) {
         ))}
         <path fill="#f39996" strokeWidth="2" d="M154 106Q160 103 166 106Q165 110 160 111Q155 110 154 106Z" />
         {(pose === 'talk' || happy) && (
-          <g className="cat-mouth">
+          <g className="cat-mouth" style={{ animationDuration: `${1.8 / speechRate}s` }}>
             <path fill="#a0445d" d="M151 116Q153 136 160 135Q169 135 169 116Z" />
             <path fill="#ff9caa" stroke="none" d="M155 127Q161 121 166 127Q161 140 155 127Z" />
           </g>
         )}
         <path d="M147 114Q152 122 160 112Q168 122 173 114" />
         <g transform="translate(216 54) rotate(19)">
-          <path fill="#ff94ac" d="M0 0Q-23-20-19-3Q-24 17 0 5Q22 17 19 0Q22-18 0 0Z" />
-          <path stroke="#fff0e2" strokeWidth="2" d="M-15-5L-10-3M11-4L15-6" />
-          <path fill="#ffdb79" strokeWidth="2" d="M0-8L3-2L10-1L5 4L6 11L0 7L-6 11L-5 4L-10-1L-3-2Z" />
+          <g className="cat-bow">
+            <path fill="#ff94ac" d="M0 0Q-23-20-19-3Q-24 17 0 5Q22 17 19 0Q22-18 0 0Z" />
+            <path stroke="#fff0e2" strokeWidth="2" d="M-15-5L-10-3M11-4L15-6" />
+            <path fill="#ffdb79" strokeWidth="2" d="M0-8L3-2L10-1L5 4L6 11L0 7L-6 11L-5 4L-10-1L-3-2Z" />
+          </g>
         </g>
       </g>
 
@@ -120,13 +123,15 @@ export function StudyCat({ status, help }: StudyCatProps) {
           <path strokeWidth="2" d="M94 159L93 153M105 160L104 154" />
         </g>
       ))}
-      {sleeping ? (
-        <path stroke="#91bbff" strokeWidth="4" d="M244 48H254L244 59H255M259 24H274L259 39H275" />
-      ) : pose === 'quiz' ? (
-        <path stroke="#edaa52" strokeWidth="5" d="M263 38C263 24 286 26 281 39Q279 43 272 46V49M272 58v1" />
-      ) : (happy || pose === 'recap' || pose === 'explain') && (
-        <path fill="#ff96ae" strokeWidth="2" d="M267 34C251 20 242 39 266 53C291 41 284 21 267 34Z" />
-      )}
+      <g className="cat-reaction" key={pose}>
+        {sleeping ? (
+          <path stroke="#91bbff" strokeWidth="4" d="M244 48H254L244 59H255M259 24H274L259 39H275" />
+        ) : pose === 'quiz' ? (
+          <path stroke="#edaa52" strokeWidth="5" d="M263 38C263 24 286 26 281 39Q279 43 272 46V49M272 58v1" />
+        ) : (happy || pose === 'recap' || pose === 'explain') && (
+          <path fill="#ff96ae" strokeWidth="2" d="M267 34C251 20 242 39 266 53C291 41 284 21 267 34Z" />
+        )}
+      </g>
     </svg>
   )
 }
