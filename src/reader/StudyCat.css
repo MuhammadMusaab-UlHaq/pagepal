@@ -1,0 +1,45 @@
+.study-cat {
+  display: block;
+  margin: 0 auto 0.25rem;
+  width: 100%;
+  height: clamp(5rem, 17dvh, 10rem);
+}
+
+.buddy-column-content:has(.chat.open) .study-cat {
+  height: 4rem;
+}
+
+@media (max-height: 680px) {
+  .study-cat {
+    height: 4.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .study-cat:is([data-pose="none"], [data-pose="talk"]) .cat-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: cat-blink 6s ease-in-out;
+  }
+
+  .study-cat[data-pose="talk"] .cat-eye {
+    animation-iteration-count: infinite;
+  }
+
+  .study-cat[data-pose="talk"] .cat-mouth {
+    transform-box: fill-box;
+    transform-origin: center top;
+    animation: cat-talk 0.65s ease-in-out infinite;
+  }
+}
+
+@keyframes cat-blink {
+  0%, 46%, 49%, 100% { transform: scaleY(1); }
+  47.5% { transform: scaleY(0.07); }
+}
+
+@keyframes cat-talk {
+  0%, 54%, 100% { transform: scaleY(0.08); }
+  23% { transform: scaleY(1); }
+  77% { transform: scaleY(0.6); }
+}

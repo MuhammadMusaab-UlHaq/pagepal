@@ -3,8 +3,9 @@ import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
-import { NextIcon, ReadingIcon, PagePalWelcome } from '../components/icons.tsx'
+import { NextIcon, ReadingIcon } from '../components/icons.tsx'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
+import { StudyCat } from './StudyCat.tsx'
 import { CameraRow } from './CameraRow.tsx'
 import { ChatBox, type ChatPrefill, type ChatTurn } from './ChatBox.tsx'
 import { AcceptedOfferCard, OfferCard } from './OfferCard.tsx'
@@ -272,7 +273,9 @@ export function BuddyPanel({
       </div>
       <div id="buddy-panel-content" className="buddy-column-content" hidden={collapsed}>
         <section className="buddy-card" aria-labelledby="buddy-heading">
-          {welcoming && <PagePalWelcome />}
+          {hasText && !collapsed && (
+            <StudyCat status={status} help={offer?.intervention.kind ?? accepted?.kind ?? null} />
+          )}
           <h2 id="buddy-heading">{welcoming ? 'Ready when you are' : 'Studying with you'}</h2>
           {!welcoming && <p>{buddyLine(hasText, status, activeMinutes)}</p>}
           <CameraRow
