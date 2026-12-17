@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { MAX_CHAT_QUESTION_CHARS } from '../limits.ts'
 import { useVoiceInput } from '../voice/useVoiceInput.ts'
@@ -13,6 +13,7 @@ import {
   type BuddyAnswer,
 } from './offerText.ts'
 import { ReadAloudButton } from './ReadAloudButton.tsx'
+import { MicButton } from './MicButton.tsx'
 
 /** The one question asked, and the buddy's answer to it. One at a time: a new question replaces it. */
 export interface ChatTurn {
@@ -23,9 +24,16 @@ export interface ChatTurn {
 
 interface ChatBoxProps {
   turn: ChatTurn | null
+  prefill: ChatPrefill | null
+  collapsed: boolean
   onAsk: (question: string) => void
   onRetry: () => void
   onClear: () => void
+}
+
+export interface ChatPrefill {
+  text: string
+  nonce: number
 }
 
 /**
@@ -33,9 +41,9 @@ interface ChatBoxProps {
  * away until opened, so Messages keeps the room for the buddy's offers and answers; folding keeps what's typed
  * and the last answer, and stops listening.
  */
-export function ChatBox({ turn, onAsk, onRetry, onClear }: ChatBoxProps) {
-  const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState('')
+export function ChatBox({ turn, prefill, collapsed, onAsk, onRetry, onClear }: ChatBoxProps) {
+  const [open, setOpen] = useState(prefill !== null)
+  const [draft, setDraft] = useState(prefill?.text ?? '')
   const [heard, setHeard] = useState(false) // the box holds what Speak heard, not yet asked
   const inputRef = useRef<HTMLTextAreaElement>(null)
   // What was heard goes into the box, never straight to Groq: the student checks it and presses Ask, so a
@@ -45,6 +53,17 @@ export function ChatBox({ turn, onAsk, onRetry, onClear }: ChatBoxProps) {
     setHeard(true)
     inputRef.current?.focus()
   })
+  const cancelWhileCollapsed = useEffectEvent(() => voice.cancel())
+
+  useEffect(() => {
+    if (!prefill) return
+    const frame = requestAnimationFrame(() => inputRef.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [prefill])
+
+  useEffect(() => {
+    if (collapsed) cancelWhileCollapsed()
+  }, [collapsed])
 
   function ask(event?: FormEvent) {
     event?.preventDefault()
@@ -103,7 +122,15 @@ export function ChatBox({ turn, onAsk, onRetry, onClear }: ChatBoxProps) {
         )}
         {/* Always there, so a screen reader has seen it empty and reads the answer out when it arrives */}
         <div aria-live="polite" aria-busy={answer?.status === 'writing'}>
-          {answer?.status === 'writing' && <p className="buddy-writing">{writingText('chat')}</p>}
+          {answer?.status === 'writing' && (
+            <>
+              <p className="visually-hidden">{writingText('chat')}</p>
+              <div className="writing-skeleton" aria-hidden="true">
+                <span />
+                <span />
+              </div>
+            </>
+          )}
           {answer?.status === 'done' && <p className="buddy-answer chat-answer">{answer.text}</p>}
           {answer?.status === 'failed' && <p className="notice">{answer.trouble.text}</p>}
         </div>
@@ -140,14 +167,25 @@ export function ChatBox({ turn, onAsk, onRetry, onClear }: ChatBoxProps) {
           </p>
           <div className="offer-actions">
             <button type="submit">Ask</button>
-            {voice.available && voice.status === 'idle' && (
-              <button type="button" onClick={voice.start}>
-                Speak
-              </button>
+            {voice.available && (
+              <MicButton
+                status={voice.status}
+                level={voice.level}
+                idleLabel="Speak"
+                onStart={voice.start}
+                onStop={voice.stop}
+              />
             )}
-            {voice.status === 'listening' && (
-              <button type="button" onClick={voice.stop}>
-                Done speaking
+            {voice.available && heard && voice.status === 'idle' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft('')
+                  setHeard(false)
+                  voice.start()
+                }}
+              >
+                Re-record
               </button>
             )}
           </div>

@@ -10,13 +10,15 @@ import { VoiceReply } from './VoiceReply.tsx'
 interface OfferProps {
   offer: SessionOffer
   sections: Section[]
+  collapsed: boolean
   onYes: () => void
   onNotNow: () => void
 }
 
 /** The buddy's offer: the ask, Yes or Not now (by button or by voice), then why now. */
-export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
+export function OfferCard({ offer, sections, collapsed, onYes, onNotNow }: OfferProps) {
   const { whyNow, at } = offer.intervention
+  const [whyOpen, setWhyOpen] = useState(false)
   return (
     <section className="offer-card" aria-labelledby="offer-label">
       <h3 id="offer-label" className="offer-label">
@@ -36,6 +38,7 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
       <VoiceReply
         kind="offer"
         prompt={OFFER_VOICE_PROMPT}
+        collapsed={collapsed}
         onHeard={(text) => {
           const reply = matchOfferReply(text)
           if (reply === 'yes') onYes()
@@ -43,7 +46,16 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
           return reply !== null
         }}
       />
-      <dl className="why-now">
+      <button
+        type="button"
+        className="why-toggle"
+        aria-expanded={whyOpen}
+        aria-controls="offer-why-now"
+        onClick={() => setWhyOpen((open) => !open)}
+      >
+        Why am I seeing this?
+      </button>
+      <dl id="offer-why-now" className="why-now" hidden={!whyOpen}>
         <dt>What I noticed</dt>
         <dd>{whyNow.detected}</dd>
         <dt>When I step in</dt>
@@ -58,15 +70,29 @@ export function OfferCard({ offer, sections, onYes, onNotNow }: OfferProps) {
 interface AcceptedProps {
   kind: InterventionKind
   at: EpochMs // when the offer was made
+  paragraphIds: string[]
+  collapsed: boolean
   answer: BuddyAnswer | null
   cardRef: RefObject<HTMLElement | null>
   onRetry: () => void
   onQuizFinished: (correct: number, total: number) => void
+  onReviewSection: () => void
   onClose: () => void
 }
 
 /** After Yes: what the buddy did, then its answer as Groq writes it. */
-export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onQuizFinished, onClose }: AcceptedProps) {
+export function AcceptedOfferCard({
+  kind,
+  at,
+  paragraphIds,
+  collapsed,
+  answer,
+  cardRef,
+  onRetry,
+  onQuizFinished,
+  onReviewSection,
+  onClose,
+}: AcceptedProps) {
   const done = AFTER_YES[kind]
   const [quizDone, setQuizDone] = useState(false)
   const finished = answer?.status === 'done' || quizDone
@@ -78,7 +104,16 @@ export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onQuizFi
       {done && <p>{done}</p>}
       {/* Polite, so the answer is read out when it arrives without cutting off what's being read */}
       <div aria-live="polite" aria-busy={answer?.status === 'writing'}>
-        {answer?.status === 'writing' && <p className="buddy-writing">{writingText(kind)}</p>}
+        {answer?.status === 'writing' && (
+          <>
+            <p className="visually-hidden">{writingText(kind)}</p>
+            <div className="writing-skeleton" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          </>
+        )}
         {answer?.status === 'done' && <p className="buddy-answer">{answer.text}</p>}
         {answer?.status === 'failed' && <p className="notice">{answer.trouble.text}</p>}
         {/* The quiz itself stays out of this region, or every answer would read the whole quiz out again */}
@@ -87,6 +122,9 @@ export function AcceptedOfferCard({ kind, at, answer, cardRef, onRetry, onQuizFi
       {answer?.status === 'quiz' && (
         <QuizCard
           questions={answer.questions}
+          paragraphIds={paragraphIds}
+          collapsed={collapsed}
+          onReviewSection={onReviewSection}
           onFinished={(correct, total) => {
             setQuizDone(true)
             onQuizFinished(correct, total)

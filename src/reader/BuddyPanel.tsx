@@ -5,8 +5,9 @@ import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStat
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
-import { ChatBox, type ChatTurn } from './ChatBox.tsx'
+import { ChatBox, type ChatPrefill, type ChatTurn } from './ChatBox.tsx'
 import { AcceptedOfferCard, OfferCard } from './OfferCard.tsx'
+import { buddyDockBadgeText } from './buddyDock.ts'
 import { notNowText, offerAsk, type BuddyAnswer } from './offerText.ts'
 
 // A screen reader notices new words in a live region only after it has seen the region empty.
@@ -20,6 +21,8 @@ const CAMERA_FAILED =
   "The camera didn't start or stopped working, so your buddy is working without it. Close any other app using it, then press Turn camera on under Studying with you."
 
 interface BuddyPanelProps {
+  collapsed: boolean
+  onToggleCollapsed: () => void
   hasText: boolean
   sections: Section[]
   status: SessionStatus // of this PDF's session; 'none' when the open session is on another PDF
@@ -36,10 +39,11 @@ interface BuddyPanelProps {
   endedAfterPauseLimit: number | null // minutes of the last session, if it ended after its pause passed the limit
   offer: SessionOffer | null
   canUndoEnd: boolean // after End session, until the end is final
-  accepted: { id: string; kind: InterventionKind; at: EpochMs } | null // after Yes, until the next offer or Close
+  accepted: { id: string; kind: InterventionKind; at: EpochMs; paragraphIds: string[] } | null // after Yes, until the next offer or Close
   answer: BuddyAnswer | null // the buddy's answer to the accepted offer
   onRetryAnswer: () => void
   onQuizFinished: (correct: number, total: number) => void
+  onReviewSection: () => void
   notNow: InterventionKind | null // after Not now, until the next offer or a change of session
   saveFailing: boolean
   logFailing: boolean
@@ -50,6 +54,7 @@ interface BuddyPanelProps {
   undoButtonRef: RefObject<HTMLButtonElement | null>
   onUndoEnd: () => void
   chat: ChatTurn | null // the question asked in chat and its answer, until Clear or the next question
+  chatPrefill: ChatPrefill | null
   onAsk: (question: string) => void
   onRetryChat: () => void
   onClearChat: () => void
@@ -57,8 +62,10 @@ interface BuddyPanelProps {
   summaryFailing: boolean
 }
 
-/** The right column: the buddy on top, then Messages, then the chat box. Text only for now, and nothing in it moves. */
+/** The right column: the buddy on top, then Messages, then the chat box. */
 export function BuddyPanel({
+  collapsed,
+  onToggleCollapsed,
   hasText,
   sections,
   status,
@@ -79,6 +86,7 @@ export function BuddyPanel({
   answer,
   onRetryAnswer,
   onQuizFinished,
+  onReviewSection,
   notNow,
   saveFailing,
   logFailing,
@@ -89,6 +97,7 @@ export function BuddyPanel({
   undoButtonRef,
   onUndoEnd,
   chat,
+  chatPrefill,
   onAsk,
   onRetryChat,
   onClearChat,
@@ -155,6 +164,7 @@ export function BuddyPanel({
         <OfferCard
           offer={offer}
           sections={sections}
+          collapsed={collapsed}
           onYes={() => answerThen(() => onYes(offer), () => acceptedRef.current)}
           onNotNow={() => answerThen(() => onNotNow(offer), () => messagesHeadingRef.current)}
         />
@@ -166,10 +176,13 @@ export function BuddyPanel({
           key={accepted.id}
           kind={accepted.kind}
           at={accepted.at}
+          paragraphIds={accepted.paragraphIds}
+          collapsed={collapsed}
           answer={answer}
           cardRef={acceptedRef}
           onRetry={onRetryAnswer}
           onQuizFinished={onQuizFinished}
+          onReviewSection={onReviewSection}
           onClose={() => answerThen(onCloseAccepted, () => messagesHeadingRef.current)}
         />
       )
@@ -220,60 +233,83 @@ export function BuddyPanel({
     }
   }
 
+  const dockBadge = buddyDockBadgeText(collapsed, offer !== null)
   return (
-    <aside className="buddy-column">
-      <section className="buddy-card" aria-labelledby="buddy-heading">
-        <h2 id="buddy-heading">Studying with you</h2>
-        <p>{buddyLine(hasText, status, activeMinutes)}</p>
-        <CameraRow
-          hasText={hasText}
-          status={status}
-          camera={camera}
-          choice={cameraChoice}
-          cameraSkipped={cameraSkipped}
-          faceMissing={faceMissing}
-          gaze={gaze}
-          toggleButtonRef={cameraToggleRef}
-          onCameraOn={onCameraOn}
-          onCheckCamera={onCheckCamera}
-        />
-      </section>
-      <section ref={messagesRef} className="messages" aria-labelledby="messages-heading">
-        <h2 ref={messagesHeadingRef} id="messages-heading" tabIndex={-1}>
-          Messages
-        </h2>
-        {messagesBody()}
-        {/* Below the buddy's card, so a notice never pushes its buttons */}
-        <div role="status">
-          {saveFailing && (
-            <p className="notice">
-              PagePal on this laptop isn't responding, so your place isn't being saved. Check that it's still
-              running.
-            </p>
-          )}
-          {logFailing && (
-            <p className="notice">
-              PagePal on this laptop isn't responding, so this session isn't being saved. Check that it's still
-              running.
-            </p>
-          )}
-          {summaryFailing && (
-            <p className="notice">
-              PagePal on this laptop isn't responding, so the summary can't open. Check that it's still running, then
-              try again.
-            </p>
-          )}
-          {startFailing && (
-            <p className="notice">
-              PagePal on this laptop isn't responding, so the session didn't start. Check that it's still running,
-              then try again.
-            </p>
-          )}
-          {status === 'running' && camera === 'blocked' && <p className="notice">{CAMERA_BLOCKED}</p>}
-          {status === 'running' && camera === 'failed' && <p className="notice">{CAMERA_FAILED}</p>}
-        </div>
-      </section>
-      {hasText && <ChatBox turn={chat} onAsk={onAsk} onRetry={onRetryChat} onClear={onClearChat} />}
+    <aside className={collapsed ? 'buddy-column collapsed' : 'buddy-column'}>
+      <button
+        type="button"
+        className="buddy-collapse-toggle"
+        aria-expanded={!collapsed}
+        aria-controls="buddy-panel-content"
+        onClick={onToggleCollapsed}
+      >
+        {collapsed ? 'Show buddy' : 'Hide buddy'}
+      </button>
+      {dockBadge && <p className="buddy-dock-badge">{dockBadge}</p>}
+      <div id="buddy-panel-content" className="buddy-column-content" hidden={collapsed}>
+        <section className="buddy-card" aria-labelledby="buddy-heading">
+          <h2 id="buddy-heading">Studying with you</h2>
+          <p>{buddyLine(hasText, status, activeMinutes)}</p>
+          <CameraRow
+            hasText={hasText}
+            status={status}
+            camera={camera}
+            choice={cameraChoice}
+            cameraSkipped={cameraSkipped}
+            faceMissing={faceMissing}
+            gaze={gaze}
+            toggleButtonRef={cameraToggleRef}
+            onCameraOn={onCameraOn}
+            onCheckCamera={onCheckCamera}
+          />
+        </section>
+        <section ref={messagesRef} className="messages" aria-labelledby="messages-heading">
+          <h2 ref={messagesHeadingRef} id="messages-heading" tabIndex={-1}>
+            Messages
+          </h2>
+          {messagesBody()}
+          {/* Below the buddy's card, so a notice never pushes its buttons */}
+          <div role="status">
+            {saveFailing && (
+              <p className="notice">
+                PagePal on this laptop isn't responding, so your place isn't being saved. Check that it's still
+                running.
+              </p>
+            )}
+            {logFailing && (
+              <p className="notice">
+                PagePal on this laptop isn't responding, so this session isn't being saved. Check that it's still
+                running.
+              </p>
+            )}
+            {summaryFailing && (
+              <p className="notice">
+                PagePal on this laptop isn't responding, so the summary can't open. Check that it's still running,
+                then try again.
+              </p>
+            )}
+            {startFailing && (
+              <p className="notice">
+                PagePal on this laptop isn't responding, so the session didn't start. Check that it's still running,
+                then try again.
+              </p>
+            )}
+            {status === 'running' && camera === 'blocked' && <p className="notice">{CAMERA_BLOCKED}</p>}
+            {status === 'running' && camera === 'failed' && <p className="notice">{CAMERA_FAILED}</p>}
+          </div>
+        </section>
+        {hasText && (
+          <ChatBox
+            key={chatPrefill?.nonce ?? 0}
+            turn={chat}
+            prefill={chatPrefill}
+            collapsed={collapsed}
+            onAsk={onAsk}
+            onRetry={onRetryChat}
+            onClear={onClearChat}
+          />
+        )}
+      </div>
       {/* Heard, not seen. Filled from code: see announce() */}
       <p ref={offerNewsRef} className="visually-hidden" role="status" />
       <p ref={sessionNewsRef} className="visually-hidden" role="status" />

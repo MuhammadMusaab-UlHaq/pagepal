@@ -28,7 +28,10 @@ export function canRecord(): boolean {
  * blocked (NotAllowedError) or missing (NotFoundError). Stops by itself once the student has spoken and gone
  * quiet, when nothing is said, or after MAX_RECORDING_MS.
  */
-export async function startRecording(maxMs: number = MAX_RECORDING_MS): Promise<Recording> {
+export async function startRecording(
+  maxMs: number = MAX_RECORDING_MS,
+  onLevel?: (rms: number) => void,
+): Promise<Recording> {
   // Made before the first await, while the press still counts as the student's: browsers only let a page start
   // audio from a click.
   const audio = new AudioContext()
@@ -67,7 +70,9 @@ export async function startRecording(maxMs: number = MAX_RECORDING_MS): Promise<
 
   const levelTimer = setInterval(() => {
     analyser.getFloatTimeDomainData(levels)
-    const state = watch.update(rms(levels), performance.now())
+    const level = rms(levels)
+    onLevel?.(level)
+    const state = watch.update(level, performance.now())
     if (state === 'noSpeech') quiet = true
     if (state !== 'listening') finish()
   }, LEVEL_CHECK_MS)

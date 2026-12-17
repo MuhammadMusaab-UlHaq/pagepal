@@ -2,11 +2,21 @@
 // on-device voice is used (see pickVoice.ts), so the text never leaves the laptop for this. One answer is read
 // at a time; reading another, Stop, or its card going away stops the one before.
 import { useSyncExternalStore } from 'react'
+import { getSettingsSnapshot, subscribeSettings } from '../settings.ts'
 import { pickVoice } from './pickVoice.ts'
+
+export interface SpeechVoiceOption {
+  voiceURI: string
+  name: string
+  lang: string
+}
 
 export interface SpeechSnapshot {
   canSpeak: boolean // an on-device English voice exists
   speakingKey: string | null // which answer is being read, by the key its button gave
+  voices: SpeechVoiceOption[]
+  voicePreferenceURI: string | null
+  speechRate: number
 }
 
 let started = false
@@ -15,11 +25,25 @@ let speakingKey: string | null = null
 // Kept here as well as in Chrome's queue: Chrome can drop an utterance nothing else refers to, and then never
 // says it ended.
 let current: SpeechSynthesisUtterance | null = null
-let snapshot: SpeechSnapshot = { canSpeak: false, speakingKey: null }
+let availableVoices: SpeechSynthesisVoice[] = []
+let snapshot: SpeechSnapshot = {
+  canSpeak: false,
+  speakingKey: null,
+  voices: [],
+  voicePreferenceURI: null,
+  speechRate: 1,
+}
 const listeners = new Set<() => void>()
 
 function publish() {
-  snapshot = { canSpeak: voice !== null, speakingKey }
+  const settings = getSettingsSnapshot()
+  snapshot = {
+    canSpeak: voice !== null,
+    speakingKey,
+    voices: availableVoices.map(({ voiceURI, name, lang }) => ({ voiceURI, name, lang })),
+    voicePreferenceURI: settings.speechVoiceURI,
+    speechRate: settings.speechRate,
+  }
   for (const listener of listeners) listener()
 }
 
@@ -28,9 +52,16 @@ function start() {
   if (started || typeof window === 'undefined' || !('speechSynthesis' in window)) return
   started = true
   const refresh = () => {
-    voice = pickVoice(window.speechSynthesis.getVoices(), navigator.language)
+    availableVoices = window.speechSynthesis
+      .getVoices()
+      .filter((candidate) => candidate.localService && candidate.lang.toLowerCase().startsWith('en'))
+    const preference = getSettingsSnapshot().speechVoiceURI
+    voice =
+      availableVoices.find((candidate) => preference !== null && candidate.voiceURI === preference) ??
+      pickVoice(availableVoices, navigator.language)
     publish()
   }
+  subscribeSettings(refresh)
   window.speechSynthesis.addEventListener('voiceschanged', refresh)
   refresh()
 }
@@ -56,6 +87,7 @@ export function speak(key: string, text: string): void {
   const utterance = new SpeechSynthesisUtterance(text)
   utterance.voice = voice
   utterance.lang = voice.lang
+  utterance.rate = getSettingsSnapshot().speechRate
   // cancel() ends the one before with an error too; only the current one may clear the state.
   const finished = () => {
     if (current !== utterance) return
