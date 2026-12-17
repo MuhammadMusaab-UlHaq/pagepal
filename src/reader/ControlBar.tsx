@@ -19,6 +19,7 @@ interface ControlBarProps {
   onToggleView: () => void
   controls: PdfControls | null // null until the pages show
   pageNumber: number
+  textPage: number | null
   pageCount: number
   onGoToPage: (pageNumber: number) => void // from the page box
   backLabel: string | null // what Back says, such as "Back to page 3"; null with nothing to go back to
@@ -34,8 +35,7 @@ interface ControlBarProps {
 
 /**
  * The bar under the pages. Buttons that can't be used right now are aria-disabled rather than disabled, so
- * keyboard focus stays on them, and clicks on them are ignored. In Text view the PDF's own controls are
- * hidden but keep their space, so nothing in the bar or above it moves when the view changes.
+ * keyboard focus stays on them, and clicks on them are ignored.
  */
 export function ControlBar({
   view,
@@ -43,6 +43,7 @@ export function ControlBar({
   onToggleView,
   controls,
   pageNumber,
+  textPage,
   pageCount,
   onGoToPage,
   backLabel,
@@ -202,6 +203,9 @@ export function ControlBar({
         )}
       </div>
 
+      {view === 'text' && textPage !== null && (
+        <span className="text-position">Page {textPage} of {pageCount}</span>
+      )}
       <div className="control-group page-zoom-controls pdf-only" role="group" aria-label="Page & Zoom">
         <button
           type="button"

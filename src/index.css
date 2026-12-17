@@ -870,6 +870,17 @@ button.quiet {
   z-index: 1;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .shelf-grid .doc-list-item:not(:hover, :focus-within) .remove-button {
+    opacity: 0;
+  }
+}
+
+.doc-list .remove-button:hover {
+  background: var(--tint);
+  color: var(--text);
+}
+
 dialog {
   max-width: 32rem;
   max-height: calc(100dvh - 6rem); /* 1rem above and below, plus the padding: on a short laptop screen it scrolls */
@@ -1024,7 +1035,22 @@ dialog p {
 }
 
 .reader-layout.buddy-collapsed {
-  grid-template-columns: minmax(0, 1fr) 6.25rem;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  --buddy-trigger-width: 7rem;
+}
+
+.buddy-collapsed .reader-title-row {
+  padding-right: var(--buddy-trigger-width);
+}
+
+.buddy-column.collapsed {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--buddy-trigger-width);
+  box-sizing: border-box;
+  border: none;
 }
 
 .reader-main {
@@ -1124,6 +1150,7 @@ dialog p {
 
 .studying-status-label {
   white-space: normal;
+  text-wrap: balance;
   text-align: left;
 }
 
@@ -1265,6 +1292,7 @@ dialog p {
 }
 
 .control-bar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   font-size: 0.875rem;
@@ -1370,6 +1398,26 @@ dialog p {
   padding: 0;
 }
 
+@container (max-width: 48rem) {
+  .control-bar .view-switch button {
+    min-width: 3rem;
+    padding-inline: 0.375rem;
+  }
+
+  .control-bar button.icon-button {
+    width: 2.5rem;
+  }
+
+  .control-bar .navigate-controls button {
+    padding-inline: 0.375rem;
+  }
+
+  .control-bar .page-input {
+    width: 3rem;
+    margin-right: 0.125rem;
+  }
+}
+
 .control-bar button[aria-pressed='true'],
 .control-bar button[aria-expanded='true'] {
   background: var(--accent-soft);
@@ -1377,10 +1425,14 @@ dialog p {
   font-weight: 650;
 }
 
-/* In Text view the PDF's own controls keep their space, so nothing in the bar or above it moves. Hidden like
-   this, they are also out of the tab order and hidden from screen readers. */
 .control-bar[data-view='text'] .pdf-only {
-  visibility: hidden;
+  display: none;
+}
+
+.text-position {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .view-switch {
@@ -1634,24 +1686,25 @@ a.outline-item {
 
 .collapsed .buddy-header {
   padding: 0.5rem;
+  border: none;
 }
 
 .collapsed .buddy-collapse-toggle {
-  flex-direction: column;
+  gap: 0.35rem;
   width: 100%;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  color: var(--accent-text);
+  background: var(--accent-soft);
 }
 
-.buddy-dock-badge {
-  overflow-wrap: anywhere;
-  margin: 0;
-  padding: 0.5rem 0.25rem;
-  border: 1px solid var(--hairline);
-  border-radius: 0.5rem;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: 0.875rem;
-  text-align: center;
+.collapsed .buddy-collapse-toggle:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.collapsed .buddy-collapse-toggle.has-offer {
+  font-size: 0.8rem;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .buddy-card,

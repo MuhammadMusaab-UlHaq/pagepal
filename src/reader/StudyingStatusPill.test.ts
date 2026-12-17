@@ -65,6 +65,15 @@ describe('studyingStatusLabel', () => {
     }
   })
 
+  it('keeps the camera restart warning in the compact paused label', () => {
+    const paused = {
+      hasText: true, status: 'paused', activeMinutes: 2, camera: 'off', choice: 'on',
+      cameraSkipped: false, faceMissing: false, gaze: 'off',
+    } as const
+    expect(studyingStatusLabel(paused, 'toolbar')).toBe('Paused · Camera off · On at resume')
+    expect(studyingStatusLabel({ ...paused, cameraSkipped: true }, 'toolbar')).toBe('Paused · Camera off')
+  })
+
   it('uses the camera row wording and omits minutes outside a running session', () => {
     expect(
       studyingStatusLabel({

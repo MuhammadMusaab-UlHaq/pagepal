@@ -1005,6 +1005,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
           onToggleView={() => toggleView()}
           controls={controls}
           pageNumber={pageNumber}
+          textPage={textPage}
           pageCount={pdfDocument.numPages}
           onGoToPage={goToPage}
           backLabel={backLabel(backStack.at(-1))}

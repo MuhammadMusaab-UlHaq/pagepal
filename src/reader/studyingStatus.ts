@@ -21,7 +21,7 @@ export function studyingStatusLabel({
   cameraSkipped,
   faceMissing,
   gaze,
-}: StudyingStatus): string {
+}: StudyingStatus, format: 'full' | 'toolbar' = 'full'): string {
   const sessionLabel: Record<SessionStatus, string> = {
     none: 'Ready',
     running: 'Studying',
@@ -31,6 +31,12 @@ export function studyingStatusLabel({
   const parts = [sessionLabel[status]]
   if (status === 'running') parts.push(`${activeMinutes} min`)
   let cameraLabel = cameraLine(hasText, status, camera, choice, cameraSkipped, faceMissing, gaze)
+  if (format === 'toolbar' && camera === 'off' && !(status === 'running' && cameraSkipped)) {
+    cameraLabel = 'Camera off'
+    if (hasText && choice === 'on' && status !== 'running' && !(status === 'paused' && cameraSkipped)) {
+      cameraLabel += status === 'paused' ? ' · On at resume' : ' · On at start'
+    }
+  }
   if (status === 'running' && camera === 'blocked') cameraLabel += ' · Chrome blocked it'
   if (status === 'running' && camera === 'failed') cameraLabel += ' · It did not start'
   parts.push(cameraLabel)

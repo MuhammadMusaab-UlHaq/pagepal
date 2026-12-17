@@ -32,6 +32,8 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
         ? choice === 'on' && !cameraSkipped
         : choice === 'on'
 
+  const shortLabel = studyingStatusLabel(props, 'toolbar')
+
   const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (!open || event.key !== 'Escape') return
     event.preventDefault()
@@ -87,11 +89,12 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
         <span aria-hidden="true">●</span>
-        <span className="studying-status-label">{label}</span>
+        <span className="studying-status-label">{shortLabel}</span>
         <DownIcon />
       </button>
       {open && (
         <div ref={popoverRef} className="studying-pill-popover" role="dialog" aria-label="Camera controls">
+          {shortLabel !== label && <p>{label}</p>}
           {hasText && runningCameraOn && (
             <>
               <button type="button" onClick={openCameraCheck}>

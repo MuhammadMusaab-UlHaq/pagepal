@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
-import { NextIcon, PreviousIcon, ReadingIcon, PagePalWelcome } from '../components/icons.tsx'
+import { NextIcon, ReadingIcon, PagePalWelcome } from '../components/icons.tsx'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
 import { CameraRow } from './CameraRow.tsx'
 import { ChatBox, type ChatPrefill, type ChatTurn } from './ChatBox.tsx'
@@ -260,18 +260,16 @@ export function BuddyPanel({
         )}
         <button
           type="button"
-          className="buddy-collapse-toggle"
+          className={dockBadge ? 'buddy-collapse-toggle has-offer' : 'buddy-collapse-toggle'}
           aria-expanded={!collapsed}
           aria-controls="buddy-panel-content"
-          aria-label={collapsed ? 'Show buddy' : 'Hide buddy'}
+          aria-label={dockBadge ? 'Show buddy, suggestion waiting' : collapsed ? 'Show buddy' : 'Hide buddy'}
           title={collapsed ? 'Show buddy' : 'Hide buddy'}
           onClick={onToggleCollapsed}
         >
-          {collapsed ? <PreviousIcon /> : <NextIcon />}
-          {collapsed && 'Buddy'}
+          {dockBadge ?? (collapsed ? <><ReadingIcon /> Buddy</> : <NextIcon />)}
         </button>
       </div>
-      {dockBadge && <p className="buddy-dock-badge">{dockBadge}</p>}
       <div id="buddy-panel-content" className="buddy-column-content" hidden={collapsed}>
         <section className="buddy-card" aria-labelledby="buddy-heading">
           {welcoming && <PagePalWelcome />}
