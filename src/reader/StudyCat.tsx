@@ -1,3 +1,5 @@
+import { useEffect, useRef, useState } from 'react'
+import type { mountKitten, Pose } from './kittenScene.ts'
 import type { SessionStatus } from '../attention/session.ts'
 import type { InterventionKind } from '../types.ts'
 import { useSpeech } from '../voice/speech.ts'
@@ -10,7 +12,40 @@ interface StudyCatProps {
 
 export function StudyCat({ status, help }: StudyCatProps) {
   const { speakingKey, speechRate } = useSpeech()
-  const pose = speakingKey !== null ? 'talk' : status === 'running' ? help ?? 'read' : status
+  const pose: Pose = speakingKey !== null ? 'talk' : status === 'running' ? help ?? 'read' : status
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [rig, setRig] = useState<ReturnType<typeof mountKitten> | null>(null)
+  const [fallback, setFallback] = useState(false)
+
+  useEffect(() => {
+    const target = canvas.current
+    if (!target || fallback) return
+    let active = true
+    let instance: ReturnType<typeof mountKitten> | undefined
+    const unavailable = () => setFallback(true)
+    target.addEventListener('webglcontextlost', unavailable)
+    import('./kittenScene.ts').then(({ mountKitten }) => {
+      if (!active) return
+      instance = mountKitten(target)
+      setRig(instance)
+    }).catch(error => {
+      console.warn('Could not start the 3D kitten', error)
+      if (active) unavailable()
+    })
+    return () => {
+      active = false
+      target.removeEventListener('webglcontextlost', unavailable)
+      instance?.dispose()
+    }
+  }, [fallback])
+
+  useEffect(() => {
+    if (!fallback) rig?.update(pose, speechRate)
+  }, [rig, fallback, pose, speechRate])
+
+  if (!fallback) {
+    return <canvas ref={canvas} className="study-cat" data-pose={pose} aria-hidden="true" />
+  }
   const sleeping = pose === 'paused'
   const happy = pose === 'ended'
   const reading = pose === 'read'
