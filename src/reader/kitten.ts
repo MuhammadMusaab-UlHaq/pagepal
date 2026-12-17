@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 const ivory = 0xfffaf1
-const ink = 0x211b24
+
 const sides = [-1, 1]
 
 function joint(parent: T.Object3D, x: number, y: number, z: number) {
@@ -43,7 +43,7 @@ function curve(parent: T.Object3D, color: number, radius: number, ...points: num
 }
 
 // Sample the actual surface so the coat follows the shaped cheeks and ears.
-function groom(part: T.Mesh, count: number, length: number, color = ivory) {
+function groom(part: T.Mesh, count: number, length: number, color = ivory, faceCoat = false) {
   const positions = new Float32Array(count * 9)
   const normals = new Float32Array(count * 9)
   const colors = new Float32Array(count * 9)
@@ -70,9 +70,15 @@ function groom(part: T.Mesh, count: number, length: number, color = ivory) {
       normal.addScaledVector(v.fromBufferAttribute(geo.attributes.normal, index), weight)
     }
     normal.divide(part.scale).normalize()
-    const size = length * (0.28 + 0.74 * random() ** 2)
+    const cheek = Math.abs(root.x) * (1 - Math.abs(root.y))
+    const flow = faceCoat ? 0.16 + 0.87 * cheek + 0.44 * Math.max(0, root.y) : 1
+    const size = length * flow * (0.32 + 0.76 * random() ** 2)
     tip
-      .set(root.x * 0.7 + random() * 0.65 - 0.325, random() * 0.6 - 0.65, random() * 0.7 - 0.35)
+      .set(
+        normal.x * 0.41 + random() * 0.46 - 0.23,
+        normal.y * 0.32 + random() * 0.48 - 0.67,
+        random() * 0.5 - 0.39,
+      )
       .addScaledVector(normal, 0.65)
       .multiplyScalar(size)
       .divide(part.scale)
@@ -85,7 +91,8 @@ function groom(part: T.Mesh, count: number, length: number, color = ivory) {
     // Wind each triangle outwards so back faces don't shade the coat black.
     const direction = v.copy(tip).sub(root)
     if (strandNormal.crossVectors(offset, direction).dot(normal) < 0) offset.negate()
-    const shade = 0.83 + random() * 0.23
+    const shade =
+      (0.86 + random() * 0.21) * (geo.attributes.color ? geo.attributes.color.getX(geo.index!.getX(face)) : 1)
     for (let j = 0; j < 3; j++) {
       const idx = 9 * i + j * 3
       if (j === 2) tip.toArray(positions, idx)
@@ -109,9 +116,9 @@ function groom(part: T.Mesh, count: number, length: number, color = ivory) {
 }
 
 function ear(head: T.Group, side: number) {
-  const pivot = joint(head, side * 0.74, 0.55, -0.04)
-  const shell = oval(pivot, ivory, 0, 0.38, 0, 0.47, 0.62, 0.24)
-  const inner = oval(pivot, 0xf3a6a5, 0, 0.42, 0.092, 0.355, 0.49, 0.18)
+  const pivot = joint(head, side * 0.718, 0.51, -0.04)
+  const shell = oval(pivot, ivory, 0, 0.346, 0, 0.45, 0.59, 0.24)
+  const inner = oval(pivot, 0xe39e9b, 0, 0.39, 0.102, 0.329, 0.436, 0.18)
   for (const layer of [shell, inner]) {
     const p = layer.geometry.attributes.position
     for (let i = 0; i < p.count; i++) {
@@ -125,59 +132,101 @@ function ear(head: T.Group, side: number) {
     curve(
       pivot,
       ivory,
-      0.009,
-      [side * 0.24, 0.17, 0.22],
-      [side * 0.14, 0.28, 0.27],
-      [side * (0.12 - i * 0.035), 0.34 + i * 0.044, 0.27],
+      0.004,
+      [side * (0.26 - i * 0.017), 0.119, 0.221],
+      [side * (0.18 - i * 0.047), 0.255 + i * 0.012, 0.283],
+      [side * (0.105 - i * 0.057), 0.305 + i * 0.022, 0.285],
     )
   }
   return pivot
 }
 
-function eye(head: T.Group, s: number) {
-  const socket = joint(head, s * 0.485, 0.015, 0.84)
-  socket.rotation.y = s * 0.32
-  socket.rotation.z = s * 0.085
-  const lids = joint(socket, 0, 0, 0)
-  oval(lids, 0x574038, 0, 0.004, 0, 0.28, 0.243, 0.108)
-  oval(lids, ink, 0, 0, 0.022, 0.276, 0.237, 0.135)
-  const gaze = joint(lids, 0, 0, 0.045)
-  const iris = new T.SphereGeometry(1, 96, 32)
-  const positions = iris.attributes.position
-  const pigment = new Float32Array(positions.count * 3)
-  for (let i = 0; i < positions.count; i++) {
-    const x = positions.getX(i),
-      y = positions.getY(i)
-    const angle = Math.atan2(y, x)
-    const streak = 0.08 * Math.sin(73 * angle) + 0.063 * Math.cos(51 * angle)
-    const shade = 0.9 - 0.48 * y + streak
-    new T.Color(0x9cc5b0).multiplyScalar(shade).toArray(pigment, i * 3)
+// A fixed cornea under two moving lid edges keeps the pupil round through a blink.
+function eye(head: T.Group, side: number) {
+  const opening = { value: 1 }
+  const gaze = { value: new T.Vector2() }
+  const cornea = new T.PlaneGeometry(0.59, 0.49, 32, 24)
+  const p = cornea.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    p.setZ(i, 0.123 - 1.44 * (p.getX(i) ** 2 + p.getY(i) ** 2))
   }
-  iris.setAttribute('color', new T.BufferAttribute(pigment, 3))
-  const lens = mesh(gaze, iris, new T.MeshPhongMaterial({ vertexColors: true, shininess: 40 }))
-  lens.scale.set(0.251, 0.22, 0.123)
-  lens.position.z = 0.018
-  const pupil = oval(gaze, 0x10131c, 0, 0.015, 0.071, 0.179, 0.196, 0.097)
-  Object.assign(pupil.material, { specular: new T.Color(0x899cb2), shininess: 14 })
-  for (const [x, y, r] of [
-    [-0.075, 0.115, 0.032],
-    [0.105, -0.09, 0.016],
-    [-0.018, 0.14, 0.012],
-  ]) {
-    mesh(gaze, new T.SphereGeometry(r, 12, 8), new T.MeshBasicMaterial({ color: 0xffffff })).position.set(
-      x,
-      y,
-      0.15,
-    )
+  const material = new T.ShaderMaterial({
+    uniforms: { opening, gaze },
+    vertexShader: `
+      varying vec2 point;
+      void main(){
+        point = position.xy / .264;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      uniform float opening;
+      uniform vec2 gaze;
+      varying vec2 point;
+      void main(){
+        float arch = pow(max(0., 1. - point.x * point.x), .69);
+        float upper = arch * mix(-.18, .749, opening) - point.y;
+        float lower = point.y + arch * mix(.18,.516,opening);
+        float edge = min(upper, lower);
+        float rim = (.04 + .052 * smoothstep(-.05,.05,lower-upper))*arch;
+        if(abs(point.x) >= 1. || edge < -rim) discard;
+        vec2 iris = point - gaze;
+        float angle = atan(iris.y, iris.x);
+        float r = length(iris);
+        float rays = .08*sin(67.*angle) + .04*sin(41.*angle + r*9.);
+        vec3 color = mix(vec3(.34,.44,.29),vec3(.10,.24,.23),smoothstep(.57,.93,r));
+        color *= (1. + rays) * (1. - .68*smoothstep(-.37,.56,point.y));
+        color = mix(color,vec3(.024,.031,.038),smoothstep(.83,.98,r));
+        float pupil = length(iris*vec2(1.13,1.));
+        color = mix(vec3(.008,.009,.014),color,smoothstep(.645,.691,pupil));
+        color += vec3(.05,.061,.081)*smoothstep(-.04,.5,point.y);
+        color *= .45 + .55*smoothstep(0.,.32,upper);
+        float glint = 1.-smoothstep(.098,.138,length(point-vec2(-.29,.32)));
+        glint += .7*(1.-smoothstep(.025,.065,length(point-vec2(-.09,.40))));
+        glint += .45*(1.-smoothstep(.028,.067,length(point-vec2(.35,-.26))));
+        color += vec3(glint);
+        color = mix(vec3(.065,.034,.031),color,smoothstep(0.,.055,edge));
+        gl_FragColor = vec4(color,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  const socket = mesh(head, cornea, material)
+  socket.position.set(side * 0.461, 0.031, 0.847)
+  socket.rotation.set(-0.035, side * 0.34, side * 0.125)
+  return { opening, gaze: gaze.value }
+}
+
+function sculptHead(head: T.Group) {
+  const skin = mesh(head, new T.SphereGeometry(1, 144, 96), new T.MeshLambertMaterial({ vertexColors: true }))
+  const p = skin.geometry.attributes.position
+  const colors = new Float32Array(p.count * 3)
+  const gaussian = (x: number) => Math.exp(-x * x)
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i) * 0.946
+    const x = p.getX(i) * (1.105 + 0.094 * gaussian((y + 0.25) / 0.29) - 0.065 * y)
+    const front = Math.max(0, p.getZ(i))
+    const cheek = gaussian((Math.abs(x) - 0.68) / 0.34) * gaussian((y + 0.28) / 0.25)
+    const orbit = gaussian((Math.abs(x) - 0.46) / 0.295) * gaussian((y - 0.025) / 0.222)
+    const brow = gaussian((Math.abs(x) - 0.45) / 0.33) * gaussian((y - 0.293) / 0.145)
+    const muzzle = gaussian((Math.abs(x) - 0.154) / 0.291) * gaussian((y + 0.326) / 0.253)
+    const bridge = gaussian(x / 0.198) * gaussian((y + 0.14) / 0.28)
+    const chin = gaussian(x / 0.34) * gaussian((y + 0.558) / 0.18)
+    const z =
+      0.936 * p.getZ(i) +
+      front * (0.08 * cheek - 0.032 * orbit + 0.035 * brow + 0.286 * muzzle + 0.128 * bridge + 0.277 * chin)
+    p.setXYZ(i, x, y, z)
+    const shade = 1 - front * (0.23 * orbit + 0.13 * chin) - 0.17 * gaussian((y + 0.86) / 0.22)
+    new T.Color(ivory).multiplyScalar(shade).toArray(colors, i * 3)
   }
-  const shut = curve(socket, 0x513c41, 0.018, [-0.24, 0.02, 0.071], [0, -0.047, 0.09], [0.24, 0.02, 0.071])
-  return { lids, gaze, shut }
+  skin.geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+  skin.geometry.computeVertexNormals()
+  groom(skin, 40000, 0.154, ivory, true)
 }
 
 export function createKitten(scene: T.Scene) {
   const shadow = mesh(
     scene,
-    new T.PlaneGeometry(5.25, 0.51),
+    new T.PlaneGeometry(5.25, 0.585),
     new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -187,30 +236,60 @@ export function createKitten(scene: T.Scene) {
         'varying vec2 v; void main(){gl_FragColor=vec4(.046,.029,.06,.42*(1.-smoothstep(.16,.5,length(v-.5))));}',
     }),
   )
-  shadow.position.set(0.74, 0.008, 0.4)
-  const body = oval(scene, 0xebe3dc, 1.15, 0.83, -0.72, 1.67, 0.83, 1.01)
-  groom(body, 9000, 0.125)
-  const chest = oval(scene, 0xe6dcd5, 0, 0.87, 0, 1.02, 0.87, 0.98)
-  groom(chest, 5400, 0.13)
-  const tail = joint(scene, 2.52, 0.34, -0.45)
+  shadow.position.set(0.74, -0.036, 0.4)
+  // A single surface runs from the ruff to the haunch. Flatten the underside against the floor.
+  const body = mesh(scene, new T.SphereGeometry(1, 80, 56), new T.MeshLambertMaterial({ vertexColors: true }))
+  const torso = body.geometry.attributes.position
+  const coat = new Float32Array(torso.count * 3)
+  for (let i = 0; i < torso.count; i++) {
+    const x = torso.getX(i)
+    const y = torso.getY(i)
+    const z = torso.getZ(i)
+    const shoulder = Math.exp(-((x + 0.54) ** 2) / 0.15)
+    const hip = Math.exp(-((x - 0.61) ** 2) / 0.22)
+    const height = 1.476 + 0.128 * shoulder + 0.29 * hip
+    const radius = Math.sqrt(Math.max(0, 1 - x * x))
+    const px = 0.91 + 1.91 * x + 0.16 * Math.max(-x, 0) * y
+    const py = (0.51 + (0.49 * y) / (0.32 + 0.68 * radius)) * height
+    const pz = z * (0.94 + 0.25 * shoulder + 0.23 * hip) - 0.44 * (1 + x) + 0.14 * shoulder
+    torso.setXYZ(i, px, py, pz)
+    const contact = Math.exp(-(((Math.abs(px) - 0.53) / 0.49) ** 2 + ((py - 0.28) / 0.42) ** 2))
+    const shade = 1 - 0.254 * shoulder - 0.25 * contact - 0.3 * Math.exp(-(((py - 0.37) / 0.38) ** 2))
+    new T.Color(0xf6efe7).multiplyScalar(shade).toArray(coat, i * 3)
+  }
+  body.geometry.setAttribute('color', new T.BufferAttribute(coat, 3))
+  body.geometry.computeVertexNormals()
+  groom(body, 18000, 0.115, 0xf1e9df)
+  const tail = joint(scene, 2.52, 0.29, -0.45)
   const curl = curve(
     tail,
     ivory,
     0.24,
     [0, 0, 0],
-    [0.36, 0.34, 0.64],
+    [0.39, 0.27, 0.64],
     [0.27, 0.11, 1.17],
-    [-0.38, 0, 1.41],
-    [-1.12, 0.14, 1.47],
+    [-0.38, 0.0, 1.41],
+    [-1.27, 0.053, 1.47],
   )
   groom(curl, 5800, 0.12)
-  groom(oval(tail, ivory, -1.12, 0.14, 1.47, 0.25, 0.235, 0.24), 1400, 0.095)
+  groom(oval(tail, ivory, -1.27, 0.053, 1.47, 0.25, 0.235, 0.24), 1400, 0.095)
   for (const s of sides) {
-    const paw = joint(scene, s * 0.61, 0.31, 0.98)
-    groom(oval(paw, ivory, 0, 0.025, 0, 0.406, 0.31, 0.54), 2100, 0.055)
-    for (const toe of [-1, 0, 1]) {
-      groom(oval(paw, ivory, toe * 0.19, -0.045, 0.34 - 0.04 * Math.abs(toe), 0.172, 0.208, 0.22), 360, 0.035)
+    const paw = joint(scene, s * 0.478, 0.312, 0.813)
+    paw.rotation.y = s * 0.116
+    const foot = mesh(paw, new T.SphereGeometry(1, 80, 36), new T.MeshLambertMaterial({ color: ivory }))
+    foot.scale.set(0.418, 0.333, 0.778)
+    const toes = foot.geometry.attributes.position
+    for (let i = 0; i < toes.count; i++) {
+      const x = toes.getX(i),
+        y = toes.getY(i),
+        z = toes.getZ(i)
+      const fold = Math.exp(-(((Math.abs(x) - 0.31) / 0.077) ** 2)) * Math.max(0, z)
+      const wrist = Math.max(0, 0.46 - z)
+      const pad = y * (1 - 0.22 * z) - 0.198 * z - 0.125 * fold + 0.34 * wrist * wrist
+      toes.setXYZ(i, x * (1 + 0.12 * z - 0.13 * wrist), Math.max(-0.826, pad), z - 0.093 * fold)
     }
+    foot.geometry.computeVertexNormals()
+    groom(foot, 2700, 0.062)
   }
   const collar = mesh(
     scene,
@@ -234,36 +313,35 @@ export function createKitten(scene: T.Scene) {
   oval(bell, 0x691436, 0, -0.237, 0.19, 0.029, 0.029, 0.009)
   curve(bell, 0x691436, 0.008, [0, -0.237, 0.193], [0, -0.3, 0.155], [0, -0.346, 0.07])
   const head = joint(scene, 0, 2, 0.38)
-  const skull = oval(head, ivory, 0, 0, 0, 1.224, 1.012, 0.97)
-  const p = skull.geometry.attributes.position
-  for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - 0.164 * p.getY(i)))
-  skull.geometry.computeVertexNormals()
-  groom(skull, 29000, 0.091)
+  sculptHead(head)
   const ears = sides.map((s) => ear(head, s))
   const eyes = sides.map((s) => eye(head, s))
-  const jaw = joint(head, 0, -0.45, 0.98)
-  oval(jaw, ivory, 0, -0.065, 0, 0.288, 0.161, 0.157)
-  const mouth = oval(head, 0x65343b, 0, -0.452, 1.113, 0.151, 0.115, 0.07)
-  oval(mouth, 0xf48391, 0, -0.53, 0.75, 0.65, 0.39, 0.23)
   for (const s of sides) {
-    groom(oval(head, ivory, s * 0.184, -0.329, 0.965, 0.308, 0.211, 0.202), 1600, 0.04)
-    curve(head, 0x674045, 0.011, [0, -0.351, 1.153], [s * 0.1, -0.431, 1.138], [s * 0.205, -0.46, 1.118])
+    curve(
+      head,
+      0x694345,
+      0.011,
+      [0, -0.36, 1.223],
+      [s * 0.098, -0.419, 1.233],
+      [s * 0.185, -0.429, 1.183],
+      [s * 0.248, -0.413, 1.125],
+    )
     for (let i = 0; i < 4; i++) {
       const y = -0.273 - i * 0.055
       curve(
         head,
         0xe8ddd4,
         0.0049,
-        [s * (0.31 + i * 0.022), y, 1.126],
+        [s * (0.265 + i * 0.018), y, 1.14],
         [s * 0.79, y + 0.05 - i * 0.03, 1.19],
         [s * (1.53 - i * 0.065), y + 0.065 - i * 0.136, 1.034],
       )
     }
   }
-  const nose = oval(head, 0xe47c89, 0, -0.226, 1.158, 0.143, 0.089, 0.079)
+  const nose = oval(head, 0xe47c89, 0, -0.23, 1.235, 0.124, 0.079, 0.072)
   const n = nose.geometry.attributes.position
   for (let i = 0; i < n.count; i++) n.setX(i, n.getX(i) * (1 + 0.53 * n.getY(i)))
-  for (const s of sides) oval(head, 0x963947, s * 0.079, -0.235, 1.215, 0.025, 0.015, 0.012)
-  curve(head, 0x894b54, 0.01, [0, -0.285, 1.19], [0, -0.317, 1.168], [0, -0.356, 1.153])
-  return { head, body, eyes, ears, tail, bell, mouth, jaw }
+  for (const s of sides) oval(head, 0x963947, s * 0.079, -0.237, 1.283, 0.025, 0.015, 0.012)
+  curve(head, 0x894b54, 0.01, [0, -0.284, 1.27], [0, -0.316, 1.247], [0, -0.36, 1.223])
+  return { head, body, eyes, ears, tail, bell }
 }

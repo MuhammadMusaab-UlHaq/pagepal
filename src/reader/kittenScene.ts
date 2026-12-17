@@ -31,59 +31,65 @@ export function mountKitten(canvas: HTMLCanvasElement) {
     const sleepy = pose === 'paused'
     const reading = pose === 'read'
     const talking = pose === 'talk'
-    const breath = sin(time * (sleepy ? 1.6 : 2.14))
+    const breath = sin(time * 1.97)
     const nod = pulse((age - 0.18) * 10) - 0.55 * pulse((age - 0.48) * 7)
-    const look = sin(time * 0.88) + 0.4 * sin(time * 1.7)
-    const pitch = sleepy ? 0.31 : reading ? 0.18 : pose === 'ended' ? -0.12 : -0.035
-    const tilt = pose === 'quiz' ? -0.245 : pose === 'explain' ? 0.167 : sleepy ? 0.11 : 0
-    const { head, body, eyes, ears, tail, bell, jaw, mouth } = cat
+    const glance = pulse(((time % 10.7) - 4.25) * 1.4) - pulse(((time % 13.8) - 8.4) * 1.7)
+    const look = 0.27 * sin(time * 0.8) + 1.18 * glance
+    const pitch = sleepy ? 0.257 : reading ? 0.124 : pose === 'ended' ? -0.12 : -0.035
+    const listen = talking ? pulse((((age * rate) % 2.7) - 1.1) * 3.5) : 0
+    const tilt = talking
+      ? 0.07 + 0.045 * listen
+      : pose === 'quiz'
+        ? -0.245
+        : pose === 'explain'
+          ? 0.167
+          : sleepy
+            ? 0.11
+            : 0
+    const { head, body, eyes, ears, tail, bell } = cat
     head.position.y = damp(head.position.y, (sleepy ? 1.65 : 2) + breath * 0.021 - nod * 0.043, 6, dt)
-    head.rotation.x = damp(head.rotation.x, pitch + 0.012 * breath + nod * 0.137, 7, dt)
+    head.rotation.x = damp(head.rotation.x, pitch + listen * 0.048 + 0.012 * breath + nod * 0.137, 7, dt)
     head.rotation.y = damp(
       head.rotation.y,
       (reading ? -0.24 : pose === 'recap' ? -0.14 : 0) + look * (sleepy ? 0.008 : 0.069),
       5,
       dt,
     )
-    head.rotation.z = damp(head.rotation.z, tilt + 0.018 * sin(time * 1.46), 5, dt)
-    body.scale.y = damp(body.scale.y, 0.83 + 0.027 * breath, 8, dt)
+    head.rotation.z = damp(head.rotation.z, tilt + 0.012 * sin(time * 1.46), 5, dt)
+    body.scale.y = damp(body.scale.y, 1 + 0.012 * breath, 8, dt)
     tail.rotation.x = -0.038 - 0.045 * sin(time * 1.24) - 0.135 * pulse(((time % 9) - 4) * 2)
     bell.rotation.z = damp(
       bell.rotation.z,
-      0.045 * sin(time * 2.14 - 0.8) + 0.47 * sin(age * 12) * exp(-age * 2.9),
+      0.029 * sin(time * 1.97 - 0.8) + 0.47 * sin(age * 12) * exp(-age * 2.9),
       12,
       dt,
     )
-    const blink = Math.min(1, 1.24 * Math.max(pulse(((time % 5.27) - 2.3) * 14), pulse(((time % 8.3) - 6) * 11)))
-    eyes.forEach(({ lids, gaze, shut }, i) => {
-      const openness = sleepy ? 0 : pose === 'ended' ? 0.12 : 1 - blink
-      lids.scale.y = damp(lids.scale.y, openness, sleepy ? 6 : 37, dt)
-      lids.visible = lids.scale.y > 0.18
-      shut.visible = !lids.visible
-      shut.scale.y = pose === 'ended' ? -1 : 1
-      gaze.position.y = damp(gaze.position.y, reading ? -0.021 : 0, 9, dt)
-      gaze.position.x = damp(
-        gaze.position.x,
-        reading ? 0.025 * Math.tanh(4 * sin(time * 2.4)) : look * 0.012,
-        12,
+    const slowBlink = pose === 'ended' ? pulse((age - 0.78) * 2.25) : 0
+    // The upper lid drops faster than it rises, with a short hold at full closure.
+    const blinkAt = (offset: number) => pulse(offset * (offset < 0 ? 14 : 8))
+    const blink = Math.min(
+      1,
+      1.38 * Math.max(slowBlink, blinkAt((time % 6.7) - 2.3), blinkAt((time % 11.8) - 6)),
+    )
+    eyes.forEach(({ opening, gaze }, i) => {
+      const awake = reading ? 0.84 : pose === 'ended' ? 0.82 : pose === 'quiz' ? 1 : 0.94
+      opening.value = damp(opening.value, sleepy ? 0 : awake * (1 - blink), sleepy ? 5 : 43, dt)
+      gaze.y = damp(gaze.y, reading ? -0.145 : 0.018, 10, dt)
+      gaze.x = damp(
+        gaze.x,
+        (i ? -0.082 : 0.082) + (reading ? 0.095 * Math.tanh(4 * sin(time * 2.4)) : look * 0.046),
+        15,
         dt,
       )
       const twitch = pulse(((time % 7.4) - 3.2 - i * 0.22) * 8)
       ears[i].rotation.z = damp(
         ears[i].rotation.z,
-        (i ? -1 : 1) * ((sleepy ? 0.58 : 0.35) + twitch * 0.26 + nod * 0.13),
+        (i ? -1 : 1) *
+          ((sleepy ? 0.53 : talking ? 0.24 + listen * 0.085 : 0.338) + twitch * 0.26 + nod * 0.13),
         17,
         dt,
       )
     })
-    // Browser speech gives us rate but no phoneme timings.
-    const beat = age * rate
-    const phrase = 1 - pulse(((beat % 1.9) - 1.72) * 8)
-    const open = talking ? phrase * (0.55 + 0.28 * sin(beat * 19) + 0.17 * sin(beat * 29)) : 0
-    jaw.position.y = damp(jaw.position.y, -0.45 - open * 0.19, 23, dt)
-    mouth.scale.y = 0.58 * (-0.45 - jaw.position.y)
-    mouth.position.y = -0.419 - mouth.scale.y
-    mouth.visible = mouth.scale.y > 0.005
     renderer.render(scene, camera)
   }
 
