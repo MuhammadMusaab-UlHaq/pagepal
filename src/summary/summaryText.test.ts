@@ -1,7 +1,34 @@
 import { describe, expect, it } from 'vitest'
-import { excerpt, percentOf, quizText, responseText, roughDuration, sessionLength, stretchDuration } from './summaryText.ts'
+import {
+  excerpt,
+  percentOf,
+  quizText,
+  responseText,
+  roughDuration,
+  sessionLength,
+  sessionNarrative,
+  stretchDuration,
+} from './summaryText.ts'
+import type { SessionSummary } from './summarizeSession.ts'
 
 const MIN = 60_000
+const NARRATIVE_SUMMARY: SessionSummary = {
+  startedAt: 0,
+  endedAt: null,
+  activeMs: 120_000,
+  focusedMs: 90_000,
+  offTrackMs: 30_000,
+  awayMs: 0,
+  pausedMs: 0,
+  drifts: 1,
+  offers: 2,
+  used: { recap: 1, explain: 0, quiz: 1 },
+  quiz: { correct: 1, total: 2 },
+  chats: 0,
+  timeline: [],
+  buddyLog: [],
+  rereadMost: [],
+}
 
 describe('summary words', () => {
   it('says a length of time to the minute', () => {
@@ -40,5 +67,14 @@ describe('summary words', () => {
   it('cuts a long paragraph to its first words', () => {
     expect(excerpt('Short  one.')).toBe('Short one.')
     expect(excerpt('one two three four', 3)).toBe('one two three…')
+  })
+
+  it('narrates session metrics without judging', () => {
+    expect(sessionNarrative(NARRATIVE_SUMMARY)).toBe(
+      'You studied for 2 min and were focused for 75% of that time. 1 drift was recorded. You used 1 recap and 0 simpler explanations. You got 1 of 2 quiz questions right.',
+    )
+    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 0, quiz: null })).toContain('No drifts were recorded.')
+    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 2 })).toContain('2 drifts were recorded.')
+    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 0, quiz: null })).toContain('No quiz was completed.')
   })
 })

@@ -3,6 +3,8 @@ import { ApiError, getMe, onSignedOut, signOut, UNREACHABLE_MESSAGE } from './ap
 import * as session from './attention/session.ts'
 import { AppShell } from './components/AppShell.tsx'
 import { savePositionNow } from './reader/positionSaver.ts'
+import { setReaderPrefsAccount } from './readerPrefs.ts'
+import { setSettingsAccount } from './settings.ts'
 import { LIBRARY_PATH, navigate, routeFromPath, SIGN_IN_PATH, usePath } from './router.ts'
 import { LibraryScreen } from './screens/LibraryScreen.tsx'
 import { ReaderScreen } from './screens/ReaderScreen.tsx'
@@ -43,9 +45,11 @@ function App() {
   // The session ran out or was ended elsewhere. Only while signed in: a late answer after signing out says nothing new.
   useEffect(
     () =>
-      onSignedOut(() =>
-        setAuth((current) => (current.status === 'signedIn' ? { status: 'signedOut', notice: SIGNED_OUT_NOTICE } : current)),
-      ),
+      onSignedOut(() => {
+        setReaderPrefsAccount(null)
+        setSettingsAccount(null)
+        setAuth((current) => (current.status === 'signedIn' ? { status: 'signedOut', notice: SIGNED_OUT_NOTICE } : current))
+      }),
     [],
   )
 
@@ -60,6 +64,8 @@ function App() {
   /** The session first, so it has the account's camera choice before the reader shows. */
   function signedIn(username: string) {
     session.setAccount(username)
+    setReaderPrefsAccount(username)
+    setSettingsAccount(username)
     setAuth({ status: 'signedIn', username })
   }
 
@@ -74,6 +80,8 @@ function App() {
       setAuth({ status: 'unreachable', signingOut: true })
       return
     }
+    setReaderPrefsAccount(null)
+    setSettingsAccount(null)
     setAuth({ status: 'signedOut', notice: null })
   }
 
@@ -88,10 +96,15 @@ function App() {
     return <SignInScreen notice={auth.notice} onSignedIn={signedIn} />
   }
   const readingDocId = route?.name === 'reader' ? route.docId : null
+  const readingParagraphId = route?.name === 'reader' ? route.paragraphId : null
   return (
     <AppShell username={auth.username} readingDocId={readingDocId} onSignOut={signOutNow}>
       {readingDocId !== null ? (
-        <ReaderScreen key={readingDocId} docId={readingDocId} />
+        <ReaderScreen
+          key={`${readingDocId}:${readingParagraphId ?? ''}`}
+          docId={readingDocId}
+          initialParagraphId={readingParagraphId}
+        />
       ) : route?.name === 'summary' ? (
         <SummaryScreen key={route.sessionId} sessionId={route.sessionId} />
       ) : (

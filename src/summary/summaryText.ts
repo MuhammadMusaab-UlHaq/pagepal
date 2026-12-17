@@ -1,6 +1,6 @@
 // The session summary's words. Plain, never judging: drifting is counted, not scolded. Pure, so tested.
 import type { InterventionKind, InterventionResponse } from '../types.ts'
-import type { TimelineKind } from './summarizeSession.ts'
+import type { SessionSummary, TimelineKind } from './summarizeSession.ts'
 
 export const TIMELINE_NAMES: Record<TimelineKind, string> = {
   focused: 'Focused',
@@ -17,6 +17,22 @@ export const OFFER_NAMES: Record<InterventionKind, string> = {
 
 export const REREAD_NOTE =
   'Only parts your buddy offered to explain are counted here, so rereading it noticed while it was quiet may be missing.'
+
+export function sessionNarrative(summary: SessionSummary): string {
+  const drift =
+    summary.drifts === 0
+      ? 'No drifts were recorded.'
+      : summary.drifts === 1
+        ? '1 drift was recorded.'
+        : `${summary.drifts} drifts were recorded.`
+  const recap = `${summary.used.recap} recap${summary.used.recap === 1 ? '' : 's'}`
+  const explanation = `${summary.used.explain} simpler explanation${summary.used.explain === 1 ? '' : 's'}`
+  const quiz =
+    summary.quiz === null
+      ? 'No quiz was completed.'
+      : `You got ${summary.quiz.correct} of ${summary.quiz.total} quiz questions right.`
+  return `You studied for ${roughDuration(summary.activeMs)} and were focused for ${percentOf(summary.focusedMs, summary.activeMs)} of that time. ${drift} You used ${recap} and ${explanation}. ${quiz}`
+}
 
 /** A length of time to the minute, as a person would say it: "under a minute", "12 min", "1 h 5 min". */
 export function roughDuration(ms: number): string {
