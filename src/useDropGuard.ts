@@ -11,7 +11,7 @@ export function useDropGuard(): string {
   const [message, setMessage] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const announceDrop = useEffectEvent(() => {
-    setMessage('Return to Library to add a new PDF')
+    setMessage('Return to Library to add a PDF or EPUB')
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = setTimeout(() => {
       timer.current = null

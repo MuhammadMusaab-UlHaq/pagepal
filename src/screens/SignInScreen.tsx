@@ -56,7 +56,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
       <h1 ref={headingRef} tabIndex={-1}>
         {creating ? 'Create your PagePal account' : 'Sign in to PagePal'}
       </h1>
-      <p className="intro">Your PDFs and reading progress stay in your account on this laptop.</p>
+      <p className="intro">Your books and reading progress stay in your account on this laptop.</p>
       {notice && (
         <p role="status" className="notice">
           {notice}

@@ -9,7 +9,7 @@ import type { VoiceStatus, VoiceTrouble } from '../voice/useVoiceInput.ts'
 /** What the buddy has done after Yes, said before its answer; null when it did nothing. */
 export const AFTER_YES: Record<InterventionKind, string | null> = {
   recap: "I've taken you back to where you were.",
-  explain: "I've opened this paragraph at the top of Text view. To go back to the page, choose PDF in the bar.",
+  explain: "I've opened this paragraph at the top of Text view.",
   quiz: null,
 }
 

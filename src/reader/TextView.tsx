@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type RefObject } from 'react'
 import type { CSSProperties } from 'react'
+import type { Epub, BookBlock } from './epub.ts'
 import { selectionQuestionPrefix } from './selectionQuestion.ts'
-import type { Section } from '../types.ts'
+import type { Section, ReadingMark } from '../types.ts'
 import { useReaderPrefs, type ReaderPrefs } from '../readerPrefs.ts'
 
 /** A paragraph stops counting as the one being read once less than this much of it is below the top of the view. */
@@ -13,6 +14,11 @@ export interface TextStart {
 }
 
 interface TextViewProps {
+  epub?: Epub
+  chosen: string | null
+  match: string | null
+  onChoose: (id:string) => void
+  marks: ReadingMark[]
   sections: Section[]
   start: TextStart | null // null starts at the top
   label: string
@@ -25,6 +31,7 @@ interface TextViewProps {
 
 /** The PDF's text as large, well-spaced paragraphs. */
 export function TextView({
+  epub, chosen, match, onChoose, marks,
   sections,
   start,
   label,
@@ -34,6 +41,7 @@ export function TextView({
   buddyCollapsed,
   onAskSelection,
 }: TextViewProps) {
+  const saved = new Map(marks.map(item=>[item.paragraphId,item]))
   const paragraphChanged = useEffectEvent(onParagraphChange)
   const prefs = useReaderPrefs()
   const style = textColumnStyle(prefs)
@@ -51,7 +59,7 @@ export function TextView({
   useEffect(() => {
     if (start === null) return
     const paragraph = viewRef.current?.querySelector(`[data-paragraph-id="${CSS.escape(start.paragraphId)}"]`)
-    const title = paragraph?.previousElementSibling
+    const title = paragraph?.parentElement?.previousElementSibling
     const target = title instanceof HTMLHeadingElement ? title : paragraph
     target?.scrollIntoView({ block: 'start' })
   }, [start, viewRef])
@@ -145,6 +153,7 @@ export function TextView({
     <div
       ref={viewRef}
       className="text-view"
+      style={style}
       role="region"
       aria-label={label}
       tabIndex={0}
@@ -156,16 +165,26 @@ export function TextView({
           <section key={section.id}>
             {section.title !== null && <h2>{section.title}</h2>}
             {section.paragraphs.map((paragraph) => (
+              <div key={paragraph.id}>
+              {epub?.blocks.get(paragraph.id)?.images.map((image,index) => <BookImage key={index} epub={epub} image={image} />)}
               <p
-                key={paragraph.id}
+                data-highlight={saved.get(paragraph.id)?.highlight || undefined}
+                data-bookmark={saved.get(paragraph.id)?.bookmark || undefined}
+                data-chosen={chosen===paragraph.id || match===paragraph.id || undefined}
+                onClick={()=>onChoose(paragraph.id)}
+                data-kind={epub?.blocks.get(paragraph.id)?.kind}
                 data-paragraph-id={paragraph.id}
                 className={prefs.paragraphSpotlight && paragraph.id !== activeParagraphId ? 'paragraph-dimmed' : undefined}
               >
-                {paragraph.text}
+                {epub?.blocks.get(paragraph.id)?.runs.map((run,index) => (
+                  <span key={index} style={{fontWeight:run.bold ? 700 : undefined, fontStyle:run.italic ? 'italic' : undefined}}>{run.text}</span>
+                )) ?? paragraph.text}
               </p>
+              </div>
             ))}
           </section>
         ))}
+        {epub?.trailing.map((image,index) => <BookImage key={index} epub={epub} image={image} />)}
       </div>
       {selectionPopover && (
         <button
@@ -183,6 +202,18 @@ export function TextView({
       )}
     </div>
   )
+}
+
+function BookImage({epub,image}: {epub:Epub; image:BookBlock['images'][number]}) {
+  const ref = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    const blob = epub.images.get(image.source)
+    if (!blob || !ref.current) return
+    const url = URL.createObjectURL(blob)
+    ref.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [epub,image])
+  return <img ref={ref} className="book-image" loading="lazy" alt={image.alt} />
 }
 
 function textColumnStyle(prefs: ReaderPrefs): CSSProperties {

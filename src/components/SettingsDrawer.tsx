@@ -4,11 +4,12 @@ import { resetAppSettings, updateAppSettings, useAppSettings } from '../settings
 import { useSpeech } from '../voice/speech.ts'
 
 interface SettingsDrawerProps {
+  open: boolean
   onClose: () => void
   triggerRef: RefObject<HTMLButtonElement | null>
 }
 
-export function SettingsDrawer({ onClose, triggerRef }: SettingsDrawerProps) {
+export function SettingsDrawer({ open, onClose, triggerRef }: SettingsDrawerProps) {
   const panelRef = useRef<HTMLElement>(null)
   const settings = useAppSettings()
   const speech = useSpeech()
@@ -22,6 +23,7 @@ export function SettingsDrawer({ onClose, triggerRef }: SettingsDrawerProps) {
   }
 
   useEffect(() => {
+    if (!open) return
     const firstControl =
       panelRef.current?.querySelector<HTMLSelectElement>('select:not(:disabled)') ??
       panelRef.current?.querySelector<HTMLButtonElement>('button')
@@ -43,11 +45,11 @@ export function SettingsDrawer({ onClose, triggerRef }: SettingsDrawerProps) {
       window.removeEventListener('keydown', closeOnEscape, true)
       document.removeEventListener('mousedown', closeOutside)
     }
-  }, [triggerRef])
+  }, [open, triggerRef])
 
   const selectedVoiceExists = speech.voices.some((voice) => voice.voiceURI === settings.speechVoiceURI)
   return (
-    <aside ref={panelRef} className="settings-drawer" role="dialog" aria-label="Settings">
+    <aside hidden={!open} inert={!open} ref={panelRef} className="settings-drawer" role="dialog" aria-label="Settings">
       <div className="settings-drawer-heading">
         <h2>Settings</h2>
         <button type="button" className="quiet" onClick={closeAndRestoreFocus}>

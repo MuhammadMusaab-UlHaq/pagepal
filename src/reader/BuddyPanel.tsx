@@ -127,7 +127,7 @@ export function BuddyPanel({
     if (status === 'ended' && (before === 'running' || before === 'paused')) {
       const ended = `Session ended after ${activeMinutes === 0 ? 'less than a minute' : `${activeMinutes} min`}.`
       if (!canUndoEnd) return ended
-      const undo = 'You can undo it in Messages until you start a new session or leave this PDF.'
+      const undo = 'You can undo it in Messages until you start a new session or leave this document.'
       return `${ended} Ended it by mistake? ${undo}`
     }
     return ''
@@ -194,7 +194,7 @@ export function BuddyPanel({
       return (
         <>
           <p id="session-ended">
-            Session ended. Ended it by mistake? You can undo until you start a new session or leave this PDF.
+            Session ended. Ended it by mistake? You can undo until you start a new session or leave this document.
           </p>
           <div className="offer-actions">
             <button ref={undoButtonRef} type="button" aria-describedby="session-ended" onClick={onUndoEnd}>
@@ -223,7 +223,7 @@ export function BuddyPanel({
     switch (status) {
       case 'none':
         if (otherPausedMinutes !== null) {
-          return `You have a paused session on another PDF (${together(otherPausedMinutes)}). Starting a session here ends that one.`
+          return `You have a paused session on another document (${together(otherPausedMinutes)}). Starting a session here ends that one.`
         }
         return (
           <>

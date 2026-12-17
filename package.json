@@ -24,6 +24,7 @@
     "@mediapipe/tasks-vision": "^0.10.18",
     "@realeye-io/webcam-eyetracker-light-open": "^1.1.0",
     "express": "^5.3.0",
+    "fflate": "^0.8.4",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS positions (
   saved_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reading_marks (
+  doc_id TEXT NOT NULL REFERENCES docs(id) ON DELETE CASCADE,
+  paragraph_id TEXT NOT NULL,
+  mark TEXT NOT NULL,
+  PRIMARY KEY (doc_id, paragraph_id)
+);
+
 CREATE INDEX IF NOT EXISTS docs_by_user ON docs (user_id, added_at);
 
 -- Study sessions and their event logs. Removing a PDF keeps its sessions' logs for the study.
@@ -64,5 +71,8 @@ export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file, { enableForeignKeyConstraints: true })
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL')
   db.exec(SCHEMA)
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('docs') WHERE name = 'format'").get()) {
+    db.exec("ALTER TABLE docs ADD COLUMN format TEXT NOT NULL DEFAULT 'pdf'")
+  }
   return db
 }

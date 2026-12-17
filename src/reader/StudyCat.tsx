@@ -44,7 +44,7 @@ export function StudyCat({ status, help }: StudyCatProps) {
   }, [rig, fallback, pose, speechRate])
 
   if (!fallback) {
-    return <canvas ref={canvas} className="study-cat" data-pose={pose} aria-hidden="true" />
+    return <canvas ref={canvas} data-ready={!!rig} className="study-cat" data-pose={pose} aria-hidden="true" />
   }
   const sleeping = pose === 'paused'
   const happy = pose === 'ended'

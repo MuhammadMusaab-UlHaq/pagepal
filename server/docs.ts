@@ -19,6 +19,7 @@ const JPEG_START = Buffer.from([0xff, 0xd8, 0xff])
 export const PARAGRAPH_ID_PATTERN = /^p\d{1,7}$/
 
 interface DocRow {
+  format: 'epub' | 'pdf'
   id: string
   name: string
   added_at: number
@@ -31,6 +32,7 @@ interface DocRow {
 }
 
 interface DocWithPositionRow {
+  format: 'epub' | 'pdf'
   id: string
   name: string
   added_at: number
@@ -40,6 +42,7 @@ interface DocWithPositionRow {
 }
 
 interface Upload {
+  format: 'epub' | 'pdf'
   name: string
   pageCount: number
   sections: Section[]
@@ -62,6 +65,7 @@ export function docsRouter(db: DatabaseSync): Router {
       return
     }
     const summary = toSummary({
+      format: upload.format,
       id: randomUUID(),
       name: upload.name,
       added_at: Date.now(),
@@ -73,8 +77,8 @@ export function docsRouter(db: DatabaseSync): Router {
       position: null,
     })
     db.prepare(
-      `INSERT INTO docs (id, user_id, name, added_at, page_count, section_count, paragraph_count, sections, thumbnail, pdf)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO docs (id, user_id, name, added_at, page_count, section_count, paragraph_count, sections, thumbnail, pdf, format)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       summary.id,
       currentUser(res).id,
@@ -86,6 +90,7 @@ export function docsRouter(db: DatabaseSync): Router {
       JSON.stringify(upload.sections),
       upload.thumbnail,
       upload.pdf,
+      upload.format,
     )
     res.status(201).json({ doc: summary })
   })
@@ -95,7 +100,7 @@ export function docsRouter(db: DatabaseSync): Router {
   router.get('/', (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT docs.id, docs.name, docs.added_at, docs.page_count, docs.section_count, docs.paragraph_count,
+        `SELECT docs.id, docs.format, docs.name, docs.added_at, docs.page_count, docs.section_count, docs.paragraph_count,
                 docs.thumbnail IS NOT NULL AS has_thumbnail, positions.saved_at, positions.position
          FROM docs LEFT JOIN positions ON positions.doc_id = docs.id
          WHERE docs.user_id = ?
@@ -108,19 +113,22 @@ export function docsRouter(db: DatabaseSync): Router {
   router.get('/:id', (req, res) => {
     const row = db
       .prepare(
-        `SELECT docs.id, docs.name, docs.added_at, docs.page_count, docs.sections, positions.position
+        `SELECT docs.id, docs.format, docs.name, docs.added_at, docs.page_count, docs.sections, positions.position
          FROM docs LEFT JOIN positions ON positions.doc_id = docs.id
          WHERE docs.id = ? AND docs.user_id = ?`,
       )
       .get(req.params.id, currentUser(res).id) as DocWithPositionRow | undefined
     if (!row) return notFound(res)
     const doc: StudyDoc = {
+      ...(row.format === 'epub' && { format: row.format }),
       id: row.id,
       name: row.name,
       addedAt: row.added_at,
       pageCount: row.page_count,
       sections: JSON.parse(row.sections),
     }
+    const marks = db.prepare('SELECT mark FROM reading_marks WHERE doc_id = ?').all(row.id)
+    if (marks.length) doc.marks = marks.map(({mark}) => JSON.parse(String(mark)))
     let position: ReadingPosition | null = null
     if (row.position !== null) {
       try {
@@ -137,10 +145,10 @@ export function docsRouter(db: DatabaseSync): Router {
 
   router.get('/:id/file', (req, res) => {
     const row = db
-      .prepare('SELECT pdf FROM docs WHERE id = ? AND user_id = ?')
-      .get(req.params.id, currentUser(res).id) as { pdf: Uint8Array } | undefined
+      .prepare('SELECT pdf, format FROM docs WHERE id = ? AND user_id = ?')
+      .get(req.params.id, currentUser(res).id) as { pdf: Uint8Array; format: string } | undefined
     if (!row) return notFound(res)
-    res.type('application/pdf').send(toBuffer(row.pdf))
+    res.type(row.format === 'epub' ? 'application/epub+zip' : 'application/pdf').send(toBuffer(row.pdf))
   })
 
   router.get('/:id/thumbnail', (req, res) => {
@@ -149,6 +157,25 @@ export function docsRouter(db: DatabaseSync): Router {
       .get(req.params.id, currentUser(res).id) as { thumbnail: Uint8Array | null } | undefined
     if (!row?.thumbnail) return notFound(res)
     res.type('image/jpeg').send(toBuffer(row.thumbnail))
+  })
+
+  router.put('/:id/marks', (req, res) => {
+    const { paragraphId, bookmark, highlight, note } = req.body ?? {}
+    if (typeof paragraphId !== 'string' || !PARAGRAPH_ID_PATTERN.test(paragraphId) ||
+        typeof bookmark !== 'boolean' || typeof highlight !== 'boolean' ||
+        typeof note !== 'string' || note.length > 2000) {
+      res.status(400).json({ error: 'invalidMark' })
+      return
+    }
+    const doc = db.prepare('SELECT id FROM docs WHERE id = ? AND user_id = ?').get(req.params.id, currentUser(res).id)
+    if (!doc) return notFound(res)
+    if (!bookmark && !highlight && !note) {
+      db.prepare('DELETE FROM reading_marks WHERE doc_id = ? AND paragraph_id = ?').run(req.params.id, paragraphId)
+    } else {
+      db.prepare('INSERT OR REPLACE INTO reading_marks (doc_id, paragraph_id, mark) VALUES (?, ?, ?)')
+        .run(req.params.id, paragraphId, JSON.stringify({paragraphId, bookmark, highlight, note}))
+    }
+    res.sendStatus(204)
   })
 
   router.put('/:id/position', (req, res) => {
@@ -201,6 +228,7 @@ function toSummary(row: DocRow): DocSummary {
     name: row.name,
     addedAt: row.added_at,
     pageCount: row.page_count,
+    ...(row.format === 'epub' && { format: row.format }),
     sectionCount: row.section_count,
     paragraphCount: row.paragraph_count,
     hasThumbnail: row.has_thumbnail === 1,
@@ -220,37 +248,41 @@ function readUpload(body: unknown): Upload | 'tooLarge' | null {
   const { name, pageCount, sections, pdf, thumbnail } = body
   if (typeof name !== 'string' || name.length < 1 || name.length > MAX_DOC_NAME_CHARS) return null
   if (typeof pageCount !== 'number' || !Number.isInteger(pageCount) || pageCount < 1) return null
-  if (!Array.isArray(sections) || !sections.every((section) => isSection(section, pageCount))) return null
+  const format = body.format === 'epub' ? 'epub' : 'pdf'
+  if (!Array.isArray(sections) || !sections.every((section) => isSection(section, pageCount, format === 'epub'))) return null
   if (typeof pdf !== 'string' || (thumbnail !== null && typeof thumbnail !== 'string')) return null
   const pdfBytes = Buffer.from(pdf, 'base64')
   if (pdfBytes.length > MAX_PDF_BYTES) return 'tooLarge'
-  if (!pdfBytes.subarray(0, PDF_HEADER_SEARCH_BYTES).includes(PDF_HEADER)) return null
+  if (format === 'epub') {
+    if (!startsWith(pdfBytes, Buffer.from([80, 75, 3, 4])) || !pdfBytes.subarray(0, 1024).includes('application/epub+zip')) return null
+    if (!sections.some(section => section.paragraphs.length)) return null
+  } else if (!pdfBytes.subarray(0, PDF_HEADER_SEARCH_BYTES).includes(PDF_HEADER)) return null
   const thumbnailBytes = thumbnail === null ? null : Buffer.from(thumbnail, 'base64')
   if (thumbnailBytes && (thumbnailBytes.length > MAX_THUMBNAIL_BYTES || !startsWith(thumbnailBytes, JPEG_START))) {
     return null
   }
-  return { name, pageCount, sections, pdf: pdfBytes, thumbnail: thumbnailBytes }
+  return { format, name, pageCount, sections, pdf: pdfBytes, thumbnail: thumbnailBytes }
 }
 
-function isSection(value: unknown, pageCount: number): value is Section {
+function isSection(value: unknown, pageCount: number, epub: boolean): value is Section {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
     (value.title === null || typeof value.title === 'string') &&
     (value.titleBox === null || isBox(value.titleBox, pageCount)) &&
     Array.isArray(value.paragraphs) &&
-    value.paragraphs.every((paragraph) => isParagraph(paragraph, pageCount))
+    value.paragraphs.every((paragraph) => isParagraph(paragraph, pageCount, epub))
   )
 }
 
-function isParagraph(value: unknown, pageCount: number): value is Paragraph {
+function isParagraph(value: unknown, pageCount: number, epub: boolean): value is Paragraph {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.text === 'string' &&
     isPageNumber(value.page, pageCount) &&
     Array.isArray(value.boxes) &&
-    value.boxes.length > 0 &&
+    (epub || value.boxes.length > 0) &&
     value.boxes.every((box) => isBox(box, pageCount))
   )
 }

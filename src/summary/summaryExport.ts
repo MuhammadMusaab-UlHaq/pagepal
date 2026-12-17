@@ -14,7 +14,7 @@ export function summaryExportData(input: SummaryExportInput) {
   return {
     format: 'pagepal-session-summary',
     version: 1,
-    document: input.docName ?? 'A PDF you have since removed',
+    document: input.docName ?? 'A document you have since removed',
     session: {
       id: input.sessionId,
       startedAt: new Date(input.startedAt).toISOString(),
@@ -67,7 +67,7 @@ export function summaryCsv(input: SummaryExportInput): string {
   const { summary } = input
   const rows: Array<Array<string | number | null>> = [
     ['Section', 'Item', 'Value', 'From', 'To', 'Duration (ms)', 'Details'],
-    ['Session', 'Document', input.docName ?? 'A PDF you have since removed'],
+    ['Session', 'Document', input.docName ?? 'A document you have since removed'],
     ['Session', 'ID', input.sessionId],
     ['Session', 'Started', new Date(input.startedAt).toISOString()],
     ['Session', 'Ended', input.endedAt === null ? 'Still open' : new Date(input.endedAt).toISOString()],

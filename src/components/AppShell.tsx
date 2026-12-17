@@ -92,9 +92,7 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
                 <SettingsIcon />
                 Settings
               </button>
-              {settingsOpen && (
-                <SettingsDrawer onClose={() => setSettingsOpen(false)} triggerRef={settingsTriggerRef} />
-              )}
+              <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} triggerRef={settingsTriggerRef} />
             </div>
             <div className="account-popover-anchor">
               <button
@@ -107,8 +105,7 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
                 <AccountIcon />
                 Account
               </button>
-              {accountOpen && (
-                <div
+              <div hidden={!accountOpen} inert={!accountOpen}
                   ref={accountPopoverRef}
                   className="account-popover"
                   role="dialog"
@@ -128,7 +125,6 @@ export function AppShell({ username, readingDocId, onSignOut, children }: AppShe
                     <button type="button" className="primary" onClick={onSignOut}>Sign out</button>
                   </div>
                 </div>
-              )}
             </div>
           </div>
         </nav>

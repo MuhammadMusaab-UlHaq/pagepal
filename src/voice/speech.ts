@@ -81,7 +81,7 @@ export function useSpeech(): SpeechSnapshot {
 }
 
 /** Reads `text` aloud, stopping whatever was being read. `key` names it, so its button can show Stop. */
-export function speak(key: string, text: string): void {
+export function speak(key: string, text: string, onComplete?: () => void): void {
   if (!voice) return
   window.speechSynthesis.cancel()
   const utterance = new SpeechSynthesisUtterance(text)
@@ -95,7 +95,11 @@ export function speak(key: string, text: string): void {
     speakingKey = null
     publish()
   }
-  utterance.addEventListener('end', finished)
+  utterance.addEventListener('end', () => {
+    if (current !== utterance) return
+    finished()
+    onComplete?.()
+  })
   utterance.addEventListener('error', finished)
   current = utterance
   speakingKey = key

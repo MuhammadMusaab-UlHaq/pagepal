@@ -14,6 +14,8 @@ import { OffButton } from './OffButton.tsx'
 import { ReaderPrefsPopover } from './ReaderPrefsPopover.tsx'
 
 interface ControlBarProps {
+  tools: React.ReactNode
+  epub: boolean
   view: 'pdf' | 'text'
   hasText: boolean
   onToggleView: () => void
@@ -38,6 +40,8 @@ interface ControlBarProps {
  * keyboard focus stays on them, and clicks on them are ignored.
  */
 export function ControlBar({
+  tools,
+  epub,
   view,
   hasText,
   onToggleView,
@@ -99,7 +103,7 @@ export function ControlBar({
   return (
     <div className="control-bar" role="group" aria-label="Reading controls" data-view={view}>
       <div className="control-group view-controls">
-        <div className="view-switch" role="group" aria-label="View">
+        {!epub && <div className="view-switch" role="group" aria-label="View">
           <button
             type="button"
             aria-pressed={view === 'pdf'}
@@ -128,7 +132,7 @@ export function ControlBar({
               Text
             </OffButton>
           )}
-        </div>
+        </div>}
         <div className="reader-prefs-slot">
           <button
             ref={readerPrefsButtonRef}
@@ -148,6 +152,7 @@ export function ControlBar({
           />
         </div>
       </div>
+      {tools}
       <div className="control-group navigate-controls" role="group" aria-label="Navigate">
         <button
           ref={outlineButtonRef}
@@ -204,7 +209,7 @@ export function ControlBar({
       </div>
 
       {view === 'text' && textPage !== null && (
-        <span className="text-position">Page {textPage} of {pageCount}</span>
+        <span className="text-position">{epub ? `${Math.round(100*textPage/pageCount)}% read` : `Page ${textPage} of ${pageCount}`}</span>
       )}
       <div className="control-group page-zoom-controls pdf-only" role="group" aria-label="Page & Zoom">
         <button

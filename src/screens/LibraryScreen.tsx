@@ -10,10 +10,10 @@ import type { DocSummary, NewDoc } from '../types.ts'
 
 type AddFailure = ReadFailure | 'unreachable' | 'notSaved'
 const ADD_FAILURES: Record<AddFailure, string> = {
-  notPdf: "it isn't a PDF. Choose a file that ends in .pdf.",
-  tooLarge: `it's larger than ${MAX_PDF_MB} MB. Choose a smaller PDF.`,
+  notPdf: "choose a PDF or EPUB file.",
+  tooLarge: `it's larger than ${MAX_PDF_MB} MB. Choose a smaller file.`,
   password: "it's password-protected. Save a copy without a password and add that.",
-  unreadable: 'the file may be damaged. Try downloading it again.',
+  unreadable: 'choose a readable PDF or DRM-free EPUB with text.',
   unreachable: UNREACHABLE_MESSAGE,
   notSaved: "PagePal couldn't save it on this laptop. Check there's free space, then try again.",
 }
@@ -79,11 +79,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
 
   async function addFile(file: File) {
     if (adding) {
-      setStatus('A PDF is already being added. Wait until it finishes.')
+      setStatus('A file is already being added. Wait until it finishes.')
       return
     }
     if (toRemove) {
-      setStatus('Close the remove confirmation before adding a PDF.')
+      setStatus('Close the remove confirmation before adding a file.')
       return
     }
     setAdding(true)
@@ -124,7 +124,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       if (removeDialogOpen() || !isFileDrag(event)) return
       const files = event.dataTransfer?.files
       if (!files || files.length === 0) return
-      if (files.length > 1) setStatus('Only one PDF can be added at a time — adding the first file.')
+      if (files.length > 1) setStatus('Only one file can be added at a time — adding the first file.')
       dropAddFile(files[0])
     }
     window.addEventListener('dragenter', dragEnter)
@@ -142,7 +142,9 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   async function addToLibrary(file: File, signal: AbortSignal): Promise<AddResult | null> {
     let read: Omit<NewDoc, 'pdf'>
     try {
-      read = await readPdf(file)
+      read = /\.epub$/i.test(file.name) || file.type === 'application/epub+zip'
+        ? await (await import('../reader/epub.ts')).readEpub(file)
+        : await readPdf(file)
     } catch (error) {
       if (!(error instanceof PdfReadError)) console.error(error)
       let reason: AddFailure = error instanceof PdfReadError ? error.reason : 'unreadable'
@@ -191,11 +193,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
 
   function changeQuery(value: string) {
     setQuery(value)
-    setListStatus(`Showing ${filterAndSortDocs(fullDocs, value, sortBy).length} of ${fullDocs.length} PDFs`)
+    setListStatus(`Showing ${filterAndSortDocs(fullDocs, value, sortBy).length} of ${fullDocs.length} books`)
   }
   function changeSort(value: 'lastRead' | 'title' | 'addedAt') {
     setSortBy(value)
-    setListStatus(`Showing ${filterAndSortDocs(fullDocs, query, value).length} of ${fullDocs.length} PDFs`)
+    setListStatus(`Showing ${filterAndSortDocs(fullDocs, query, value).length} of ${fullDocs.length} books`)
   }
 
   if (loadFailure) {
@@ -211,7 +213,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   const empty = docs !== null && docs.length === 0
   return (
     <main className="library-screen">
-      {dropping && <div className="drop-overlay" role="status">Drop a PDF to add it to your shelf</div>}
+      {dropping && <div className="drop-overlay" role="status">Drop a PDF or EPUB to add it to your shelf</div>}
       <header className="library-header">
         <div>
           <h1 ref={headingRef} tabIndex={-1}>Your library</h1>
@@ -228,13 +230,13 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
           </label>
         )}
         <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>
-          <ZoomInIcon /> Add a PDF
+          <ZoomInIcon /> Add book
         </button>
       </header>
       <input
         ref={inputRef}
         type="file"
-        accept=".pdf,application/pdf"
+        accept=".pdf,.epub,application/pdf,application/epub+zip"
         hidden
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0]
@@ -248,21 +250,21 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       </div>
 
       {docs === null ? (
-        <p role="status">Loading your library…</p>
+        <p className="loading-status" role="status">Loading your library…</p>
       ) : empty ? (
         <section className="empty-shelf">
           <PagePalWelcome />
           <h2>Your shelf is empty</h2>
-          <p>Drop a PDF here or choose one from your laptop.</p>
-          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Choose a PDF</button>
+          <p>Drop a PDF or EPUB here or choose one from your laptop.</p>
+          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Choose a PDF or EPUB</button>
         </section>
       ) : (
         <>
           {hero && !query && <ContinueReading doc={hero} now={now} />}
           <div className="library-tools">
-            <h2>{query.trim() ? 'Search results' : 'All PDFs'} <span>{displayed.length}</span></h2>
+            <h2>{query.trim() ? 'Search results' : 'All books'} <span>{displayed.length}</span></h2>
             <label>
-              <span className="visually-hidden">Sort PDFs</span>
+              <span className="visually-hidden">Sort books</span>
               <select value={sortBy} onChange={(event) => changeSort(event.target.value as 'lastRead' | 'title' | 'addedAt')}>
                 <option value="lastRead">Last read</option>
                 <option value="title">Title</option>
@@ -288,11 +290,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
           <p className="visually-hidden" role="status" aria-live="polite">{listStatus}</p>
           {displayed.length === 0 ? (
             <section className="empty-filter">
-              <p>No PDFs match</p>
+              <p>No books match</p>
               <button type="button" onClick={() => {
                 setQuery('')
                 setSortBy('lastRead')
-                setListStatus(`Showing ${fullDocs.length} of ${fullDocs.length} PDFs`)
+                setListStatus(`Showing ${fullDocs.length} of ${fullDocs.length} books`)
               }}>Clear</button>
             </section>
           ) : (
@@ -311,10 +313,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
                       <progress value={doc.currentPage} max={doc.pageCount} aria-label="Reading progress" />
                     )}
                     <p>
+                      {doc.format === 'epub' ? 'EPUB · ' : 'PDF · '}
                       {doc.lastReadAt === null
                         ? 'Not started'
                         : formatRelativeTime(doc.lastReadAt, now, navigator.language)}
-                      {doc.currentPage !== null && doc.pageCount > 0 && ` · Page ${doc.currentPage} of ${doc.pageCount}`}
+                      {doc.currentPage !== null && doc.pageCount > 0 && ` · ${positionLabel(doc)}`}
                     </p>
                     {doc.paragraphCount === 0 && <span className="no-text-badge">no readable text</span>}
                   </div>
@@ -328,7 +331,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
               {grid && !query && (
                 <li>
                   <button type="button" className="add-cover" aria-disabled={adding || undefined} onClick={chooseFile}>
-                    <ZoomInIcon />Add a PDF
+                    <ZoomInIcon />Add book
                   </button>
                 </li>
               )}
@@ -357,6 +360,12 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   )
 }
 
+function positionLabel(doc: DocSummary) {
+  return doc.format === 'epub'
+    ? `${Math.round(100 * (doc.currentPage ?? 0) / doc.pageCount)}% read`
+    : `Page ${doc.currentPage} of ${doc.pageCount}`
+}
+
 function BookCover({ doc }: { doc: DocSummary }) {
   return (
     <div className="book-cover" aria-hidden="true">
@@ -375,7 +384,7 @@ function ContinueReading({ doc, now }: { doc: DocSummary; now: number }) {
       <p className="continue-status">
         {doc.currentPage === null
           ? formatRelativeTime(doc.lastReadAt, now, navigator.language)
-          : `Page ${doc.currentPage} of ${doc.pageCount} · ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`}
+          : `${positionLabel(doc)} · ${formatRelativeTime(doc.lastReadAt, now, navigator.language)}`}
       </p>
       {progress !== null && (
         <div className="reading-progress" aria-label={`${Math.round(progress * 100)} percent read`}>

@@ -71,7 +71,7 @@ export function SummaryScreen({ sessionId }: { sessionId: string }) {
       <h1 ref={headingRef} tabIndex={-1}>
         Your session
       </h1>
-      {load.status === 'loading' && <p className="intro">Loading the summary…</p>}
+      {load.status === 'loading' && <p className="loading-status" role="status">Loading the summary…</p>}
       {load.status === 'failed' && <p className="notice">{load.text}</p>}
       {load.status === 'ready' && <Summary log={load.log} doc={load.doc} summary={load.summary} />}
       <p className="summary-links">
@@ -98,7 +98,7 @@ function Summary({ log, doc, summary }: { log: SessionLog; doc: StudyDoc | null;
   return (
     <>
       <p className="intro">
-        {doc ? doc.name : 'A PDF you have since removed'} · {sessionWhen(log.startedAt, summary.endedAt)}
+        {doc ? doc.name : 'A document you have since removed'} · {sessionWhen(log.startedAt, summary.endedAt)}
         {summary.endedAt === null && ' (still open, so this is how it went so far)'}
       </p>
       <p className="summary-narrative">{sessionNarrative(summary)}</p>

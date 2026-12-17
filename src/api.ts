@@ -7,6 +7,7 @@ import type {
   OpenSession,
   QuizQuestion,
   ReadingPosition,
+  ReadingMark,
   SessionEvent,
   StudyDoc,
 } from './types.ts'
@@ -141,6 +142,10 @@ export async function getDoc(id: string): Promise<{ doc: StudyDoc; position: Rea
 
 export async function getDocFile(id: string): Promise<Uint8Array> {
   return new Uint8Array(await (await call(`${docPath(id)}/file`)).arrayBuffer())
+}
+
+export async function saveMark(id: string, mark: ReadingMark) {
+  await call(`${docPath(id)}/marks`, {method:'PUT', body:mark, signal:accountSignal(), keepalive:true})
 }
 
 export async function removeDoc(id: string): Promise<void> {

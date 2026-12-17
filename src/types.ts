@@ -16,8 +16,8 @@ export interface Box {
 export interface Paragraph {
   id: string   // 'p1', 'p2', … in reading order, unique in its doc; rendered as data-paragraph-id
   text: string // plain text, single spaces, no line breaks
-  page: number // 1-based page the paragraph starts on (= boxes[0].page)
-  boxes: Box[] // one per page or column the paragraph runs through, in reading order; never empty
+  page: number // 1-based page the paragraph starts on, or its ordinal in a reflowable book
+  boxes: Box[] // one per page or column the paragraph runs through, in reading order; empty for reflowable EPUB paragraphs
 }
 
 export interface Section {
@@ -31,7 +31,16 @@ export interface Section {
  * A PDF and the text found in it; the PagePal server on this laptop keeps both. No paragraphs means no
  * readable text (often a scan): the pages still show, but Text view and the buddy are off.
  */
+export interface ReadingMark {
+  paragraphId: string
+  bookmark: boolean
+  highlight: boolean
+  note: string
+}
+
 export interface StudyDoc {
+  marks?: ReadingMark[]
+  format?: 'epub' // omitted for PDFs
   id: string          // given by the server
   name: string        // file name without ".pdf"
   addedAt: EpochMs
@@ -40,6 +49,7 @@ export interface StudyDoc {
 }
 
 export interface DocSummary {
+  format?: 'epub' // omitted for PDFs
   id: string
   name: string
   addedAt: EpochMs
@@ -53,6 +63,7 @@ export interface DocSummary {
 
 /** What the browser sends when a PDF is added. */
 export interface NewDoc {
+  format?: 'epub' // omitted for PDFs
   name: string
   pageCount: number
   sections: Section[]

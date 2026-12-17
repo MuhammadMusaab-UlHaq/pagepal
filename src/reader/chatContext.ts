@@ -38,7 +38,7 @@ export function chatParagraphIds(sections: Section[], pages: readonly number[], 
   const all: string[] = []
   for (const section of sections) {
     for (const paragraph of section.paragraphs) {
-      if (paragraph.boxes.some((box) => onPages.has(box.page))) all.push(paragraph.id)
+      if (onPages.has(paragraph.page) || paragraph.boxes.some((box) => onPages.has(box.page))) all.push(paragraph.id)
     }
   }
   if (all.length <= MAX_INTERVENTION_PARAGRAPHS) return all

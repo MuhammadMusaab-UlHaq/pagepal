@@ -450,3 +450,40 @@ describe('requests the app would never make', () => {
     expect(await getWithHost('/read/some-id', 'evil.example')).toMatchObject({ status: 403, location: undefined })
   })
 })
+
+describe('Books and notebook', () => {
+  it('keeps the EPUB file and its paragraph position separate from PDF rendering', async () => {
+    const cookie = await signUp('epub_reader')
+    const pdf = Buffer.from('PK\x03\x04mimetypeapplication/epub+zip').toString('base64')
+    const sections = [{ ...SECTIONS[0], paragraphs: [{ ...SECTIONS[0].paragraphs[0], boxes: [] }] }]
+    const book = await addDoc(cookie, newDoc({ format: 'epub', pdf, sections }))
+    const path = '/api/docs/' + book.id
+    const file = await api('GET', path + '/file', {cookie})
+    expect(file.headers.get('content-type')).toContain('application/epub+zip')
+    expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(pdf)
+    const position = {view:'text', paragraphId:'p1', page:1, zoom:'page-width'}
+    expect((await api('PUT',path+'/position',{cookie,body:position})).ok).toBe(true)
+    expect(await (await api('GET',path,{cookie})).json()).toMatchObject({doc:{format:'epub'}, position})
+    expect((await api('POST','/api/docs',{cookie,body:newDoc({format:'epub'})})).status).toBe(400)
+  })
+
+  it('keeps marks private, supports deletion and removes them with the book', async () => {
+    const cookie = await signUp('note_owner')
+    const other = await signUp('another_reader')
+    const book = await addDoc(cookie)
+    const path = '/api/docs/' + book.id
+    const body = {paragraphId:'p1', note:'Private note', highlight:true, bookmark:true}
+    const save = (mark: typeof body) => api('PUT',path+'/marks',{cookie,body:mark})
+    expect((await save(body)).ok).toBe(true)
+    expect((await api('GET',path,{cookie:other})).status).toBe(404)
+    expect((await api('PUT',path+'/marks',{cookie:other,body})).status).toBe(404)
+    expect((await save({...body,note:'a'.repeat(2001)})).status).toBe(400)
+    expect(await (await api('GET',path,{cookie})).json()).toMatchObject({doc:{marks:[body]}})
+    const lookup = () => db.prepare('SELECT mark FROM reading_marks WHERE doc_id = ?').get(book.id)
+    await save({...body,highlight:false,bookmark:false,note:''})
+    expect(lookup()).toBeUndefined()
+    await save(body)
+    await api('DELETE',path,{cookie})
+    expect(lookup()).toBeUndefined()
+  })
+})

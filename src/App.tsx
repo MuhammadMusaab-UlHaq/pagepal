@@ -90,7 +90,7 @@ function App() {
     setCheckCount((count) => count + 1)
   }
 
-  if (auth.status === 'checking') return null
+  if (auth.status === 'checking') return <main className="loading-screen"><p className="loading-status" role="status">Opening PagePal…</p></main>
   if (auth.status === 'unreachable') return <UnreachableScreen onTryAgain={auth.signingOut ? signOutNow : checkAgain} />
   if (auth.status === 'signedOut') {
     return <SignInScreen notice={auth.notice} onSignedIn={signedIn} />

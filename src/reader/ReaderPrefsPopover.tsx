@@ -21,10 +21,18 @@ export function ReaderPrefsPopover({ open, onClose, triggerRef }: ReaderPrefsPop
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (open) panelRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
+    if (!open) return
+    panelRef.current?.querySelector<HTMLButtonElement>('button')?.focus()
   }, [open])
 
-  if (!open) return null
+  useEffect(() => {
+    if (!open) return
+    function outside(event: MouseEvent) {
+      if (event.target instanceof Node && !panelRef.current?.contains(event.target) && !triggerRef.current?.contains(event.target)) onClose()
+    }
+    document.addEventListener('mousedown', outside)
+    return () => document.removeEventListener('mousedown', outside)
+  }, [open, triggerRef, onClose])
 
   function closeAndRestoreFocus() {
     onClose()
@@ -33,6 +41,7 @@ export function ReaderPrefsPopover({ open, onClose, triggerRef }: ReaderPrefsPop
 
   return (
     <div
+      hidden={!open} inert={!open}
       ref={panelRef}
       className="reader-prefs-popover"
       role="dialog"

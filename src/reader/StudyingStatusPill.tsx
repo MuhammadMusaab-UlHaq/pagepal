@@ -92,8 +92,7 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
         <span className="studying-status-label">{shortLabel}</span>
         <DownIcon />
       </button>
-      {open && (
-        <div ref={popoverRef} className="studying-pill-popover" role="dialog" aria-label="Camera controls">
+      <div hidden={!open} inert={!open} ref={popoverRef} className="studying-pill-popover" role="dialog" aria-label="Camera controls">
           {shortLabel !== label && <p>{label}</p>}
           {hasText && runningCameraOn && (
             <>
@@ -112,7 +111,6 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
           )}
           <p>The video stays in this browser and is never recorded or sent.</p>
         </div>
-      )}
     </div>
   )
 }

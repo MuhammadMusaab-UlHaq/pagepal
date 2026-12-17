@@ -28,6 +28,7 @@ import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
 import type { ChatPrefill, ChatTurn } from '../reader/ChatBox.tsx'
 import { chatPages, chatParagraphIds } from '../reader/chatContext.ts'
+import { ReadingTools } from '../reader/ReadingTools.tsx'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
 import { GazeDebugOverlay } from '../reader/GazeDebugOverlay.tsx'
@@ -38,6 +39,7 @@ import { savePositionNow, savePositionSoon } from '../reader/positionSaver.ts'
 import { SessionControls } from '../reader/SessionControls.tsx'
 import { StudyingStatusPill } from '../reader/StudyingStatusPill.tsx'
 import { isReaderShortcutAllowed } from '../reader/readerShortcuts.ts'
+import type { Epub } from '../reader/epub.ts'
 import { TextView, type TextStart } from '../reader/TextView.tsx'
 import { useSession } from '../reader/useSession.ts'
 import { placeToReturnTo, type Place, type ViewSwitch } from '../reader/viewSwitch.ts'
@@ -73,7 +75,8 @@ type Load =
 interface OpenedDoc {
   doc: StudyDoc
   position: ReadingPosition | null // where the student stopped last time
-  pdfDocument: PDFDocumentProxy
+  epub?: Epub
+  pdfDocument: PDFDocumentProxy | null
   outline: OutlineItem[] | null // the PDF's own; null when it has none
 }
 
@@ -97,6 +100,12 @@ export function ReaderScreen({ docId, initialParagraphId }: ReaderScreenProps) {
       }
       const [{ doc, position }, data] = found
       try {
+        if (doc.format === 'epub') {
+          const { parseBook } = await import('../reader/epub.ts')
+          if (ignore) return null
+          const epub = parseBook(data, doc.name)
+          return {status:'ready', opened:{ doc, position, epub, pdfDocument:null, outline:null }}
+        }
         const pdfjs = await loadPdfjs()
         if (ignore) return null
         task = pdfjs.getDocument({ data, ...PDFJS_DOCUMENT_OPTIONS })
@@ -163,8 +172,8 @@ function LoadMessage({ load, onTryAgain }: { load: Exclude<Load, { status: 'read
 
   if (load.status === 'loading') {
     return (
-      <main className="message-screen reader-message">
-        <p role="status">Opening your PDF…</p>
+      <main className="loading-screen">
+        <p className="loading-status" role="status">Opening your document…</p>
       </main>
     )
   }
@@ -179,7 +188,7 @@ function LoadMessage({ load, onTryAgain }: { load: Exclude<Load, { status: 'read
       {load.status === 'notFound' && (
         <>
           <h1 ref={headingRef} tabIndex={-1}>
-            This PDF isn't in your library any more.
+            This document isn't in your library any more.
           </h1>
           <div className="actions">{backToLibrary(true)}</div>
         </>
@@ -203,7 +212,7 @@ function LoadMessage({ load, onTryAgain }: { load: Exclude<Load, { status: 'read
           <h1 ref={headingRef} tabIndex={-1}>
             {load.name}
           </h1>
-          <p>PagePal couldn't show this PDF. The file may be damaged.</p>
+          <p>PagePal couldn't show this document. The file may be damaged.</p>
           <div className="actions">{backToLibrary(true)}</div>
         </>
       )}
@@ -220,7 +229,7 @@ interface ReaderProps {
 
 /** The title, the page area and the control bar, with the buddy and Messages on the right. */
 function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderProps) {
-  const { doc, position, pdfDocument, outline } = opened
+  const { doc, position, pdfDocument, outline, epub } = opened
   const initialParagraph =
     initialParagraphId === null
       ? null
@@ -230,9 +239,9 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
     initialParagraph?.id ?? (position?.view === 'text' ? position.paragraphId : null)
   const initialZoom: Zoom = position?.view === 'text' ? position.zoom : position?.location.zoom ?? 'page-width'
   const hasText = doc.sections.some((section) => section.paragraphs.length > 0)
-  const [view, setView] = useState<'pdf' | 'text'>(position?.view === 'text' && hasText ? 'text' : 'pdf')
+  const [view, setView] = useState<'pdf' | 'text'>(epub || (position?.view === 'text' && hasText) ? 'text' : 'pdf')
   const [pdfStart, setPdfStart] = useState(
-    initialParagraph !== null
+    !epub && initialParagraph !== null
       ? locationOfBox(initialParagraph.boxes[0], initialZoom)
       : position?.view === 'pdf'
         ? position.location
@@ -251,6 +260,9 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   const [textPage, setTextPage] = useState<number | null>(
     initialParagraph?.page ?? (position?.view === 'text' ? position.page ?? null : null),
   )
+  const [marks, setMarks] = useState(doc.marks ?? [])
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [match, setMatch] = useState<string | null>(null)
   const [backStack, setBackStack] = useState<BackPlace[]>([]) // where each jump in this view started, latest last
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
@@ -444,10 +456,10 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   }, [])
 
   const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (cameraDialogStep !== null) return // modal: its Escape closes it, and nothing else
+    if (event.defaultPrevented || cameraDialogStep !== null) return // modal: its Escape closes it, and nothing else
     const ctrlOrCmd = (event.ctrlKey || event.metaKey) && !event.altKey
     const key = event.key.toLowerCase()
-    // Text view has all the text on the page, so Chrome's own search is left to work there.
+    // ReadingTools handles search in Text view.
     if (view === 'text' && ((ctrlOrCmd && (key === 'f' || key === 'g')) || event.key === 'F3')) {
       session.browserFindKeyPressed()
       return
@@ -492,6 +504,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   function onParagraphChange(paragraphId: string) {
     lastParagraphId.current = paragraphId
     setActiveTextParagraphId(paragraphId)
+    setChosen(null)
     noteLanding({ view: 'text', paragraphId })
     const page = findParagraph(paragraphId)?.page
     setTextPage(page ?? null)
@@ -577,6 +590,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
    * at that paragraph instead.
    */
   function toggleView(textParagraphId: string | null = null) {
+    if (epub) return
     setControls(null)
     setOutlineOpen(false)
     setFindOpen(false)
@@ -622,7 +636,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
     })
     if (!allowed) return
     const key = event.key.toLowerCase()
-    if (key === 't' && hasText) {
+    if (key === 't' && hasText && !epub) {
       event.preventDefault()
       toggleView()
     } else if (key === 'f') {
@@ -901,7 +915,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   const canUndoEnd = sessionNow.docId === doc.id && sessionNow.canUndoEnd
   const otherPausedMinutes =
     sessionNow.docId !== doc.id && sessionNow.status === 'paused' ? sessionNow.activeMinutes : null
-  const progress = computeReadingProgress(view === 'pdf' ? pageNumber : textPage, pdfDocument.numPages)
+  const progress = computeReadingProgress(view === 'pdf' ? pageNumber : textPage, doc.pageCount)
 
   return (
     <div className={buddyCollapsed ? 'reader-layout buddy-collapsed' : 'reader-layout'}>
@@ -968,7 +982,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
               onClose={closeOutline}
             />
           )}
-          {view === 'pdf' ? (
+          {view === 'pdf' && pdfDocument ? (
             <PdfView
               pdfDocument={pdfDocument}
               start={pdfStart}
@@ -984,6 +998,11 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
             />
           ) : (
             <TextView
+              epub={epub}
+              marks={marks}
+              match={match}
+              chosen={chosen}
+              onChoose={(id) => { setChosen(id); setMatch(null) }}
               sections={doc.sections}
               start={textStart}
               label={`Text of “${doc.name}”`}
@@ -1000,13 +1019,18 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
           <FindBar result={findResult} inputRef={findInputRef} onFind={controls.find} onClose={closeFind} />
         )}
         <ControlBar
+          epub={!!epub}
+          tools={view==='text' && <ReadingTools doc={doc} current={activeTextParagraphId} selection={chosen}
+            marks={marks} onMarks={setMarks} onMatch={setMatch}
+            jump={id=>{setChosen(null);goToParagraph(id)}}
+            follow={paragraphId=>{markJump();setTextStart({paragraphId})}} />}
           view={view}
           hasText={hasText}
           onToggleView={() => toggleView()}
           controls={controls}
           pageNumber={pageNumber}
           textPage={textPage}
-          pageCount={pdfDocument.numPages}
+          pageCount={doc.pageCount}
           onGoToPage={goToPage}
           backLabel={backLabel(backStack.at(-1))}
           onBack={goBack}
