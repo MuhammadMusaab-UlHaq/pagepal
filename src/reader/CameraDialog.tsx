@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import {
   checkGazeAccuracy,
   recordDot,
@@ -17,7 +17,9 @@ import {
   REREAD_COUNT,
   REREAD_WINDOW_S,
   SIGNAL_PERSIST_S,
+  GAZE_MAX_ERROR_PX,
 } from '../attention/thresholds.ts'
+import { calibrationDotErrorLabel, calibrationErrorMeterValue } from './calibrationResult.ts'
 import { ANNOUNCE_DELAY_MS } from './BuddyPanel.tsx'
 
 export type CameraDialogStep = 'ask' | 'check'
@@ -42,6 +44,8 @@ const CLOSE_OTHER_APPS =
 interface CameraDialogProps {
   initialStep: CameraDialogStep
   fromStart: boolean // opened by Start session, which has just started the session
+  initialCalibrate: boolean
+  dropMessage: string
   camera: SessionCamera
   gaze: GazeStatus
   onChoose: (useCamera: boolean) => Promise<boolean> // saves the choice and starts the session; false if it didn't start
@@ -59,6 +63,8 @@ interface CameraDialogProps {
 export function CameraDialog({
   initialStep,
   fromStart,
+  initialCalibrate,
+  dropMessage,
   camera,
   gaze,
   onChoose,
@@ -77,9 +83,11 @@ export function CameraDialog({
   const [recording, setRecording] = useState(false)
   const [lostFace, setLostFace] = useState(false)
   const [errorPx, setErrorPx] = useState<number | null>(null)
+  const [dotErrors, setDotErrors] = useState<(number | null)[]>([])
   const [stopped, setStopped] = useState(false) // calibrating was stopped, so the preview says gaze is off
   const dotRef = useRef<HTMLButtonElement>(null)
   const startCheckRef = useRef<HTMLButtonElement>(null)
+  const calibrateWhenReady = useRef(initialCalibrate)
   const calibration = useRef(0) // counts calibration runs, so one that was stopped drops what comes back late
   const noCamera = checking && (camera === 'blocked' || camera === 'failed')
   const canCalibrate = camera === 'on' && checkState.baselineSet
@@ -178,10 +186,19 @@ export function CameraDialog({
     session.startCalibration()
     setDotIndex(0)
     setLostFace(false)
+    setDotErrors([])
     setRecording(false)
     setStopped(false)
     setStage('dots')
   }
+
+  const startRequestedCalibration = useEffectEvent(() => startDots())
+
+  useEffect(() => {
+    if (!calibrateWhenReady.current || !canCalibrate) return
+    calibrateWhenReady.current = false
+    startRequestedCalibration()
+  }, [canCalibrate])
 
   /** Escape, or Stop calibrating: back to the preview, with no calibration kept. */
   function stopCalibrating() {
@@ -213,9 +230,19 @@ export function CameraDialog({
     const run = calibration.current
     setDotIndex(-1) // -1 while the eye model fits before the first check dot appears
     setStage('accuracy')
-    const error = await checkGazeAccuracy((index) => {
-      if (run === calibration.current) setDotIndex(index)
-    })
+    const error = await checkGazeAccuracy(
+      (index) => {
+        if (run === calibration.current) setDotIndex(index)
+      },
+      (index, dotError) => {
+        if (run !== calibration.current) return
+        setDotErrors((before) => {
+          const next = before.slice()
+          next[index] = dotError
+          return next
+        })
+      },
+    )
     if (run !== calibration.current) return
     session.finishCalibration(error)
     setErrorPx(error)
@@ -237,7 +264,7 @@ export function CameraDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={calibrating ? 'calibrating' : undefined}
+      className={calibrating ? 'camera-dialog calibrating' : 'camera-dialog'}
       aria-labelledby="camera-dialog-title"
       aria-describedby="camera-dialog-description"
       onCancel={onCancel}
@@ -248,6 +275,11 @@ export function CameraDialog({
         onClose()
       }}
     >
+      {dropMessage && (
+        <p className="drop-guard-message" role="status" aria-live="polite">
+          {dropMessage}
+        </p>
+      )}
       {noCamera ? (
         <>
           <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
@@ -286,6 +318,12 @@ export function CameraDialog({
                 <h2 ref={headingRef} id="camera-dialog-title" className="visually-hidden" tabIndex={-1}>
                   Calibrate your eyes
                 </h2>
+                <CalibrationProgress
+                  label="Calibration progress"
+                  value={dotIndex}
+                  max={CALIBRATION_SPOTS.length}
+                  valueText={`${dotIndex} of ${CALIBRATION_SPOTS.length} dots recorded`}
+                />
                 <p id="camera-dialog-description" role="status">
                   {lostFace
                     ? "PagePal couldn't see your face for a moment. Keep your face in view and click the dot again. If it keeps happening, stop and check the camera picture."
@@ -329,6 +367,12 @@ export function CameraDialog({
               <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
                 Now a quick check
               </h2>
+              <CalibrationProgress
+                label="Calibration progress"
+                value={CALIBRATION_SPOTS.length}
+                max={CALIBRATION_SPOTS.length}
+                valueText={`${CALIBRATION_SPOTS.length} of ${CALIBRATION_SPOTS.length} dots recorded`}
+              />
               <p id="camera-dialog-description">
                 {CHECK_SPOTS.length} dots come up one at a time and move on by themselves after a few seconds. Just
                 look at each one until it moves; there's nothing to press. When you're ready, press Space or Start the
@@ -347,6 +391,12 @@ export function CameraDialog({
                 <h2 ref={headingRef} id="camera-dialog-title" className="visually-hidden" tabIndex={-1}>
                   Checking how well it worked
                 </h2>
+                <CalibrationProgress
+                  label="Eye check progress"
+                  value={dotIndex < 0 ? 0 : dotIndex + 1}
+                  max={CHECK_SPOTS.length}
+                  valueText={`${dotIndex < 0 ? 0 : dotIndex + 1} of ${CHECK_SPOTS.length} check points measured`}
+                />
                 <p id="camera-dialog-description" role="status">
                   {dotIndex < 0
                     ? 'Setting up your eye model…'
@@ -362,6 +412,7 @@ export function CameraDialog({
                 {gaze === 'on' ? 'Eyes calibrated' : 'Eye tracking too rough this time'}
               </h2>
               <div id="camera-dialog-description">{resultText(gaze, errorPx)}</div>
+              <CalibrationResultDetails errorPx={errorPx} dotErrors={dotErrors} />
               <div className="actions">
                 <button type="button" className="primary" onClick={close}>
                   {gaze === 'on' ? 'Done' : 'Done, head only'}
@@ -379,27 +430,31 @@ export function CameraDialog({
               <p className="camera-live" role="status">
                 {statusShown && liveLine(camera, checkState)}
               </p>
-              <div id="camera-dialog-description" className="camera-rules">
-                {stopped && <p>Calibration stopped. PagePal follows your head only for now.</p>}
-                {camera === 'on' && checkState.baselineSet && (
-                  <p>Reading posture set. Turn away to see the line above change, then calibrate your eyes.</p>
-                )}
-                <p>
-                  {fromStart && 'Your session has started. '}A quick check each time the camera starts, so a laptop
-                  that moved doesn't look like you've drifted off. PagePal checks which way your head points and, if
-                  you calibrate your eyes, roughly which paragraph you're looking at. Not your expression. The picture
-                  stays in this browser and is never recorded or sent.
-                </p>
-                <p>While you read:</p>
-                <ul>
-                  <li>Glances under {DRIFT_WAIT} are ignored.</li>
-                  <li>Turned away or out of view for {RECAP_WAIT} or more: your buddy may offer a recap when you're back.</li>
-                  <li>Out of view for {AWAY_WAIT}: that time stops counting as time together.</li>
-                  <li>
-                    With your eyes calibrated: if they go back to the same part {REREAD_COUNT} times within{' '}
-                    {REREAD_WITHIN}, your buddy may offer a simpler explanation.
-                  </li>
-                </ul>
+              <div id="camera-dialog-description" className="camera-check-grid">
+                <div className="camera-rules">
+                  {stopped && <p>Calibration stopped. PagePal follows your head only for now.</p>}
+                  {camera === 'on' && checkState.baselineSet && (
+                    <p>Reading posture set. Turn away to see the line above change, then calibrate your eyes.</p>
+                  )}
+                  <p>
+                    {fromStart && 'Your session has started. '}A quick check each time the camera starts, so a laptop
+                    that moved doesn't look like you've drifted off. PagePal checks which way your head points and, if
+                    you calibrate your eyes, roughly which paragraph you're looking at. Not your expression. The picture
+                    stays in this browser and is never recorded or sent.
+                  </p>
+                </div>
+                <aside className="camera-checklist" aria-label="While you read">
+                  <p>While you read:</p>
+                  <ul>
+                    <li>Glances under {DRIFT_WAIT} are ignored.</li>
+                    <li>Turned away or out of view for {RECAP_WAIT} or more: your buddy may offer a recap when you're back.</li>
+                    <li>Out of view for {AWAY_WAIT}: that time stops counting as time together.</li>
+                    <li>
+                      With your eyes calibrated: if they go back to the same part {REREAD_COUNT} times within{' '}
+                      {REREAD_WITHIN}, your buddy may offer a simpler explanation.
+                    </li>
+                  </ul>
+                </aside>
               </div>
               {/* Stays in view at the bottom while the rules scroll, on a short laptop screen. The buttons don't
                   move as the check goes on: Calibrate shows from the start, and Set posture again comes last. */}
@@ -456,17 +511,20 @@ export function CameraDialog({
           <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
             Use the camera while you read?
           </h2>
-          <div id="camera-dialog-description">
-            <p>
-              With the camera on, your buddy notices when you turn away from the screen or leave your desk, and
-              offers a recap when you're back. Without it, your buddy still notices tab switches, idle time and
-              rereading.
-            </p>
-            <p>
-              The video stays in this browser. It's never recorded, saved or sent anywhere. Only the times you
-              turned away go in your session log, on this laptop. PagePal remembers your answer on this laptop, and
-              you can change it at any time under Studying with you, on the right.
-            </p>
+          <div className="camera-consent-layout">
+            <CameraConsentIllustration />
+            <div id="camera-dialog-description">
+              <p>
+                With the camera on, your buddy notices when you turn away from the screen or leave your desk, and
+                offers a recap when you're back. Without it, your buddy still notices tab switches, idle time and
+                rereading.
+              </p>
+              <p>
+                The video stays in this browser. It's never recorded, saved or sent anywhere. Only the times you
+                turned away go in your session log, on this laptop. PagePal remembers your answer on this laptop, and
+                you can change it at any time under Studying with you, on the right.
+              </p>
+            </div>
           </div>
           {/* The first two are equal: it's the student's choice, and both start the session */}
           <div className="actions">
@@ -499,6 +557,100 @@ function noCameraText(camera: SessionCamera, fromStart: boolean): string {
 
 function spotStyle(spot: Point) {
   return { left: `${spot.x * 100}%`, top: `${spot.y * 100}%` }
+}
+
+function CameraConsentIllustration() {
+  return (
+    <figure className="camera-consent-illustration">
+      <svg
+        viewBox="0 0 320 180"
+        role="img"
+        aria-label="A laptop camera is shown processing video inside this browser, with no path leaving the device."
+      >
+        <rect x="22" y="12" width="196" height="118" rx="8" fill="var(--bg-surface)" stroke="var(--hairline)" strokeWidth="2" />
+        <rect x="34" y="26" width="172" height="90" rx="4" fill="var(--bg-subtle)" stroke="var(--hairline)" strokeWidth="2" />
+        <circle cx="45" cy="37" r="3" fill="var(--sage-fill)" />
+        <rect x="52" y="34" width="100" height="6" rx="3" fill="var(--ink-muted)" />
+        <circle cx="82" cy="70" r="13" fill="var(--sage-soft)" stroke="var(--sage-text)" strokeWidth="2" />
+        <path d="M70 94c2-10 22-10 24 0" fill="none" stroke="var(--sage-text)" strokeWidth="3" strokeLinecap="round" />
+        <path d="M98 78h13m-4-4 4 4-4 4" fill="none" stroke="var(--sage-text)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        <rect x="116" y="58" width="72" height="43" rx="5" fill="var(--bg-surface)" stroke="var(--sage-text)" strokeWidth="2" />
+        <circle cx="130" cy="72" r="4" fill="var(--sage-fill)" />
+        <path d="M140 72h33M126 85h48" stroke="var(--ink-muted)" strokeWidth="3" strokeLinecap="round" />
+        <path d="M12 137h216l-13 12H25z" fill="var(--bg-subtle)" stroke="var(--hairline)" strokeWidth="2" />
+      </svg>
+    </figure>
+  )
+}
+
+function CalibrationProgress({
+  label,
+  value,
+  max,
+  valueText,
+}: {
+  label: string
+  value: number
+  max: number
+  valueText: string
+}) {
+  return (
+    <div
+      className="calibration-progress"
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-valuetext={valueText}
+    >
+      <span style={{ width: `${max > 0 ? (value / max) * 100 : 0}%` }} />
+    </div>
+  )
+}
+
+function CalibrationResultDetails({ errorPx, dotErrors }: { errorPx: number | null; dotErrors: (number | null)[] }) {
+  const meterValue = calibrationErrorMeterValue(errorPx, GAZE_MAX_ERROR_PX)
+  return (
+    <div className="calibration-result">
+      <svg className="calibration-result-diagram" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+        <rect x="2" y="2" width="96" height="96" rx="4" fill="var(--bg-subtle)" stroke="var(--hairline)" strokeWidth="2" />
+        {CHECK_SPOTS.map((spot, index) => (
+          <circle key={index} cx={spot.x * 100} cy={spot.y * 100} r="4" fill="var(--accent-fill)" />
+        ))}
+      </svg>
+      <div className="calibration-result-data">
+        <p>
+          {errorPx === null
+            ? 'No overall measurement was available.'
+            : `Median error: about ${Math.round(errorPx)} px. The threshold is ${GAZE_MAX_ERROR_PX} px.`}
+        </p>
+        <div
+          className="calibration-error-meter"
+          role="meter"
+          aria-label="Median gaze error relative to the calibration threshold"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={meterValue ?? 0}
+          aria-valuetext={
+            errorPx === null
+              ? 'No measurement available'
+              : `${Math.round(errorPx)} pixels; the threshold is ${GAZE_MAX_ERROR_PX} pixels`
+          }
+        >
+          <span style={{ width: `${meterValue ?? 0}%` }} />
+        </div>
+        <ol className="calibration-dot-results" aria-label="Error at each check point">
+          {CHECK_SPOTS.map((_, index) => (
+            <li key={index}>
+              <span>Check point {index + 1}</span>
+              <span>{calibrationDotErrorLabel(dotErrors[index] ?? null)}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  )
 }
 
 function resultText(gaze: GazeStatus, errorPx: number | null): ReactNode {

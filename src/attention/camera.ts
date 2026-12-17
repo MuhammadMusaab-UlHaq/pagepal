@@ -173,7 +173,10 @@ export function recordDot(point: Point): Promise<boolean> {
   })
 }
 
-export async function checkGazeAccuracy(onDot: (index: number) => void): Promise<number | null> {
+export async function checkGazeAccuracy(
+  onDot: (index: number) => void,
+  onDotResult?: (index: number, errorPx: number | null) => void,
+): Promise<number | null> {
   const runId = calibrationRun
   const tracker = activeTracker
   if (!tracker || calibrationSamples.length === 0) return null
@@ -206,7 +209,9 @@ export async function checkGazeAccuracy(onDot: (index: number) => void): Promise
     if (runId !== calibrationRun || !stream) return null
     onDot(index)
     const target = { x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }
-    checks.push({ target, predictions: await measureGaze(GAZE_CHECK_S * 1000) })
+    const predictions = await measureGaze(GAZE_CHECK_S * 1000)
+    onDotResult?.(index, gazeErrorPx([{ target, predictions }]))
+    checks.push({ target, predictions })
   }
   if (runId !== calibrationRun || !stream) return null
   const errorPx = gazeErrorPx(checks)
