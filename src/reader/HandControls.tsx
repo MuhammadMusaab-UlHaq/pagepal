@@ -3,9 +3,11 @@ import { handDebug, resetHandDebug } from '../attention/handDiag.ts'
 import { trackHands, type HandStatus } from '../attention/handTracking.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 import { stopSpeaking } from '../voice/speech.ts'
+import { useHandActions, type HandActions } from './useHandActions.tsx'
 import './HandControls.css'
 
 interface Props {
+  actions: HandActions
   viewport: RefObject<HTMLDivElement | null>
   blocked: boolean
   turn?: (direction: 1 | -1) => number
@@ -24,7 +26,7 @@ const labels: Record<HandStatus, string> = {
   slow: 'Hands stopped to keep the camera responsive.',
 }
 
-export function HandControls({ viewport, blocked, turn }: Props) {
+export function HandControls({ actions, viewport, blocked, turn }: Props) {
   const [mode, setMode] = useState<'off' | 'practice' | 'live'>('off')
   const [status, setStatus] = useState<HandStatus>('loading')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -35,6 +37,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
     latestTurn.current = turn
   }, [turn])
   const failed = status === 'failed' || status === 'slow'
+  const { gesture, ui } = useHandActions(actions, mode === 'live' && !blocked && !failed, viewport)
 
   useLayoutEffect(() => {
     const panel = dialog.current!
@@ -123,7 +126,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
         raf = requestAnimationFrame(glide)
       }
     }
-    return trackHands(unavailable, setStatus, move)
+    return trackHands(unavailable, setStatus, gesture, move)
   }, [enabled, viewport, blocked])
 
   const live = mode === 'live'
@@ -154,6 +157,7 @@ export function HandControls({ viewport, blocked, turn }: Props) {
         </svg>
         {live ? 'Hands off' : 'Hands'}
       </button>
+      {ui}
       {live && (
         <span
           className="hand-feedback"
@@ -171,7 +175,8 @@ export function HandControls({ viewport, blocked, turn }: Props) {
       >
         <h2 id="hand-title">Try hand controls</h2>
         <p>
-          Rest your elbow and show one hand. Wait for “Hands ready” before moving. Only the sample will move. Video stays in this browser.
+          Rest your elbow and show one hand. Wait for “Hands ready” before moving. Only the sample will move.
+          Video stays in this browser.
         </p>
         <div className="hand-sample" ref={strip} tabIndex={0} aria-label="Practice scrolling">
           {['Dawn', 'Morning', 'Noon', 'Afternoon', 'Dusk', 'Evening', 'Midnight'].map((word, i) => (
@@ -189,6 +194,19 @@ export function HandControls({ viewport, blocked, turn }: Props) {
         <p>
           <b>Turn</b> · Swipe an open hand left to advance or right to go back. Relax between turns.
         </p>
+        <details>
+          <summary>More gestures in the reader</summary>
+          <p>
+            Choose Point and aim with your index finger, select text by clicking a paragraph, or use
+            calibrated gaze. Hold a pinch still to explain, or show a V to bookmark. Relax your hand between
+            gestures.
+          </p>
+          <p>
+            Thumbs up previews a buddy offer. Relax and repeat to confirm. Thumbs down cancels or dismisses.
+            In PDF view, show two open hands, pinch both and spread or bring them together to zoom. In Point
+            mode, stroke the cat sideways.
+          </p>
+        </details>
         <div className="actions">
           <button type="button" onClick={() => setMode('off')}>
             Skip

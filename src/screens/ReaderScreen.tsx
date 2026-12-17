@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocFile,
   getExplanation,
+  saveMark,
   getQuiz,
   getRecap,
   listStudySessions,
@@ -942,6 +943,43 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
           {sessionStatus === 'running' && sessionNow.camera === 'on' && (
             <HandControls
               viewport={view === 'pdf' ? pagesRef : textViewRef}
+              actions={{
+                selected: view === 'text' ? chosen : null,
+                offer: !buddyCollapsed ? offer?.intervention : undefined,
+                layout: () => {
+                  if (view === 'text' && textViewRef.current) return textViewportLayout(textViewRef.current).paragraphs
+                  if (pagesRef.current && controls) return pdfViewportLayout(pagesRef.current,controls,doc.sections).paragraphs
+                  return []
+                },
+                text: id => findParagraph(id)?.text,
+                explain: id => {
+                  if (session.getSnapshot().offer) return
+                  const request: Intervention = {
+                    id: crypto.randomUUID(), at: Date.now(), kind: 'explain', paragraphIds: [id],
+                    whyNow: { detected: 'You chose a paragraph', threshold: 'Confirmed by you', action: 'Explain this paragraph' },
+                  }
+                  setBuddyCollapsed(false)
+                  setAccepted(request)
+                  setNotNow(null)
+                  writeAnswer(request)
+                },
+                save: async id => {
+                  const old = marks.find(item=>item.paragraphId===id)
+                  if (old?.bookmark) return
+                  const mark = { paragraphId:id, highlight:false, note:'', ...old, bookmark:true }
+                  await saveMark(doc.id,mark)
+                  setMarks(prev=>[mark,...prev.filter(item=>item.paragraphId!==id)])
+                },
+                respond: yes => {
+                  if (!offer || session.getSnapshot().offer?.intervention.id !== offer.intervention.id) return
+                  if (yes) acceptOffer(offer)
+                  else {
+                    session.answer(offer.intervention.id,'notNow')
+                    setNotNow(offer.intervention.kind)
+                  }
+                },
+                zoom: view==='pdf' && controls ? direction=>direction>0 ? controls.zoomIn() : controls.zoomOut() : undefined,
+              }}
               blocked={cameraDialogStep !== null || outlineOpen || findOpen || (view === 'pdf' && !controls)}
               turn={view === 'pdf' ? direction => {
                 const next = pageNumber + direction

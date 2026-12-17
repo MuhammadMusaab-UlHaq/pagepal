@@ -1,4 +1,5 @@
-import { handDebug, reportHand, resetHandDebug } from './handDiag.ts'
+import { HandCommands, type Features, type HandCommand } from './handCommands.ts'
+import { drawHandFrame, type DebugFrame, handDebug, reportHand, resetHandDebug } from './handDiag.ts'
 import { subscribeHandFrames } from './camera.ts'
 import { HandIntent, STALE_MS, type Hand, type HandAction, type HandState } from './handIntent.ts'
 
@@ -14,10 +15,12 @@ export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'slow'
 export function trackHands(
   blocked: () => boolean,
   status: (state: HandStatus) => void,
+  gesture: (command: HandCommand) => void,
   action: (command: HandAction | null) => void,
 ) {
   if (import.meta.env.DEV) resetHandDebug('loading')
   const intent = new HandIntent()
+  let gestures = new HandCommands()
   const events = new AbortController()
   let worker: Worker
   try {
@@ -58,6 +61,9 @@ export function trackHands(
       handDebug.latencyMs = handDebug.pinch = null
       handDebug.count = 0
     }
+    if (import.meta.env.DEV) drawHandFrame()
+    gestures = new HandCommands()
+    gesture({ kind: 'clear' })
     generation++
     intent.reset()
     action(null)
@@ -114,7 +120,15 @@ export function trackHands(
             busy = false
             return
           }
-          worker.postMessage({ bitmap, at, generation }, [bitmap])
+          worker.postMessage(
+            {
+              bitmap,
+              at,
+              generation,
+              preview: import.meta.env.DEV && !!document.querySelector('[data-hand-preview]'),
+            },
+            [bitmap],
+          )
         })
         .catch(() => fail('failed'))
     } catch {
@@ -127,8 +141,21 @@ export function trackHands(
   worker.onmessage = ({
     data,
   }: MessageEvent<
-    'failed' | 'ready' | { at: number; generation: number; hand: Hand | null; count: number }
+    | 'failed'
+    | 'ready'
+    | {
+        at: number
+        generation: number
+        hand: Hand | null
+        count: number
+        extra: Features | null
+        frame?: DebugFrame
+      }
   >) => {
+    if (import.meta.env.DEV && typeof data === 'object' && data.frame) {
+      if (!events.signal.aborted && data.generation === generation && !gated()) drawHandFrame(data.frame)
+      data.frame.bitmap.close()
+    }
     if (events.signal.aborted) return
     if (data === 'failed') return fail('failed')
     if (data === 'ready') {
@@ -152,6 +179,15 @@ export function trackHands(
       reportHand(data.hand, data.count, performance.now() - data.at, command)
     }
     publish(intent.state)
+    const other = gestures.frame(data.extra, intent.state, data.at)
+    if (other) {
+      if (import.meta.env.DEV && handDebug && other.kind !== 'clear') {
+        handDebug.lastAction =
+          other.kind === 'zoom' ? (other.direction > 0 ? 'Zoom in' : 'Zoom out') : other.kind
+        handDebug.movedPx = 0
+      }
+      gesture(other)
+    }
     if (command) action(command)
   }
   function stop() {
@@ -159,6 +195,7 @@ export function trackHands(
     unsubscribe()
     clearTimeout(timeout)
     clearInterval(watchdog)
+    if (import.meta.env.DEV) drawHandFrame()
     worker.terminate()
     action(null)
   }

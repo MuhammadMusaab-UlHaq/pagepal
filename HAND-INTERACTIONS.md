@@ -8,7 +8,11 @@ Musaab chose multimodal interaction on 17 December 2026. The scope includes read
 
 ## Prototype status
 
-Phases 0 and 1 use the existing MediaPipe package with a local [Hand Landmarker model](vendor/mediapipe/hand_landmarker.md). Pinch and swipe need only geometry, so the worker skips pose classification. It checks for a second hand to reject ambiguous input. The later commands below remain proposals.
+Phases 0 and 1 use the existing MediaPipe package with a local [Hand Landmarker model](vendor/mediapipe/hand_landmarker.md). Pinch and swipe need only geometry, so the worker skips pose classification. The worker also uses hand geometry for the phase 2–4 prototypes. It reserves two hands for PDF zoom. Point uses the central 70% of the camera frame mapped to the window, without individual calibration. Voice stays independent.
+
+In development, press Ctrl+Shift+G with Hands open to see a mirrored preview. Pink marks the thumb and index tips. The preview uses the same frame as detection, stays in memory and stops when debug mode closes.
+
+In the reader, select a paragraph in Text view or use calibrated gaze. Hold a pinch still for 550 ms to preview an explanation or show a V to preview a bookmark. Relax your hand, then give a thumbs-up to confirm or thumbs-down to cancel. With a visible buddy offer, thumbs-up previews acceptance and thumbs-down dismisses. For pointing, choose Point, aim with one index finger and then pinch, or stroke across the kitten. In PDF view show two open hands, pinch both, and change the distance between them.
 
 Start a session with the camera, finish the camera check, choose **Hands**, then practice on the sample. Gaze calibration is optional. Wait for **Hands ready** before pinching. **Enable for this session** switches from the sample to the document. Pausing or turning off the camera clears hand opt-in. Choose **Hands** again after resuming.
 

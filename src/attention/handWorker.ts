@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision'
+import { features } from './handCommands.ts'
 import { measureHand } from './handIntent.ts'
 
 async function load() {
@@ -10,7 +11,9 @@ async function load() {
     minHandDetectionConfidence: 0.65,
     minTrackingConfidence: 0.6,
   })
-  self.onmessage = ({ data }: MessageEvent<{ bitmap: ImageBitmap; at: number; generation: number }>) => {
+  self.onmessage = ({
+    data,
+  }: MessageEvent<{ preview: boolean; bitmap: ImageBitmap; at: number; generation: number }>) => {
     const { bitmap, at, generation } = data
     try {
       const result = detector.detectForVideo(bitmap, at)
@@ -23,7 +26,11 @@ async function load() {
               result.handedness[0][0].categoryName,
             )
           : null
-      self.postMessage({ hand, at, generation, count: result.landmarks.length })
+      const extra = features(result.landmarks, bitmap.width, bitmap.height)
+      const message = { hand, at, generation, count: result.landmarks.length, extra }
+      if (import.meta.env.DEV && data.preview) {
+        self.postMessage({ ...message, frame: { bitmap, points: result.landmarks } }, { transfer: [bitmap] })
+      } else self.postMessage(message)
     } finally {
       bitmap.close()
     }

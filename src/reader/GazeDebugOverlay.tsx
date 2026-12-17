@@ -162,7 +162,7 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
       case 'slow': return 'Tracking stopped because camera performance dropped.'
       case 'blocked': return 'Return to the reader and close menus or text fields.'
       case 'waiting':
-        if (data.count > 1) return 'Two hands detected. Keep only one in view.'
+        if (data.count > 1) return 'Two hands detected. Pinch both to zoom a PDF.'
         if (data.pinch !== null) return 'Release your pinch to get ready.'
         if (data.count === 1) return 'Move closer and face your palm toward the camera.'
         return data.latencyMs === null ? 'Waiting for camera frames…' : 'No hand detected. Raise one hand into view.'
@@ -179,6 +179,7 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
       <div><b>Hands · {data ? (practice ? 'Practice' : 'Reader') : 'Off'}</b> {data && ' · ' + data.status}</div>
       <div>{hint()}</div>
       {data && <>
+        <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />
         <div>Detected <b>{data.count}</b> · Palm <b>{data.pinch === null ? '–' : data.palmOpen ? 'open' : 'relaxed'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
         <div>Pinch <b>{data.pinch?.toFixed(2) ?? '–'}</b> · Close ≤ {PINCH_ENTER.toFixed(2)} · Release ≥ {PINCH_RELEASE}</div>
         <div>Last action <b>{data.lastAction || '–'}</b> · Moved <b>{Math.abs(Math.round(data.movedPx))} px</b></div>

@@ -43,6 +43,10 @@ let loading: Promise<WebcamETLight> | null = null
 let activeTracker: WebcamETLight | null = null
 let lastRun: Promise<void> = Promise.resolve()
 let stream: MediaStream | null = null
+let lastTarget: {id:string; at:number} | null = null
+export function handGazeTarget() {
+  return gazeOn && lastTarget && performance.now()-lastTarget.at < 180 ? lastTarget.id : null
+}
 type FrameConsumer = (video: HTMLVideoElement, fps: number) => void
 let onHandFrame: FrameConsumer | null = null
 
@@ -485,7 +489,10 @@ async function run(
         if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
         // Transient blink skips shouldn't vote as off-screen or break a 3 s reread settle timer.
         if (gazeOn && (pred !== null || skipReason === 'noFace')) {
-          const gazeSignal = gaze.frame(now, pred ? locateGaze(pred, locate) : null)
+          const hit = pred ? locateGaze(pred, locate) : null
+          const gazeSignal = gaze.frame(now, hit)
+          lastTarget = hit?.paragraphId && hit.paragraphId === gaze.currentParagraphId
+            ? {id:hit.paragraphId, at:performance.now()} : null
           if (gazeSignal) onSignal(gazeSignal)
         }
       }
@@ -522,6 +529,7 @@ async function run(
   stopTracks(media)
   video.srcObject = null
   stream = null
+  lastTarget = null
   holdingPoses = false
   dot?.finish(false)
   cancelMeasure?.()

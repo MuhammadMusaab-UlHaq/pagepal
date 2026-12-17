@@ -72,12 +72,85 @@ dialog.hand-practice {
 }
 
 .hand-debug {
-  margin-block: .5rem;
-  padding: .6rem .8rem;
+  margin-block: 0.5rem;
+  padding: 0.6rem 0.8rem;
   background: var(--tonal);
   color: var(--text);
-  border-radius: .8rem;
-  font-size: .82rem;
+  border-radius: 0.8rem;
+  font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
   line-height: 1.55;
+}
+
+[data-hand-preview] {
+  display: block;
+  width: 100%;
+  height: clamp(110px, 24vh, 220px);
+  object-fit: contain;
+  margin: 0.45rem auto;
+  background: #101820;
+  border-radius: 12px;
+}
+@media (min-width: 900px) {
+  dialog.hand-practice[open]:has([data-hand-preview]) {
+    width: min(54rem, 92vw);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1rem;
+  }
+  .hand-practice:has([data-hand-preview]) > * {
+    grid-column: 1;
+  }
+  .hand-practice:has([data-hand-preview]) #hand-debug-slot {
+    grid-column: 2;
+    grid-row: 1 / span 7;
+    align-self: center;
+  }
+  .hand-practice [data-hand-preview] {
+    height: min(35vh, 270px);
+  }
+}
+
+.hand-confirm {
+  position: fixed;
+  z-index: 12;
+  bottom: 5rem;
+  left: 50%;
+  translate: -50% 0;
+  width: min(26rem, 85vw);
+  padding: 1rem;
+  border-radius: 1rem;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  overflow-wrap: anywhere;
+}
+.hand-confirm p {
+  margin: 0.6rem 0;
+}
+.hand-confirm button + button {
+  margin-left: 0.6rem;
+}
+.hand-cursor,
+.hand-outline {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10;
+  border: 3px solid var(--accent);
+  border-radius: 0.5rem;
+}
+.hand-cursor {
+  width: 20px;
+  height: 20px;
+  translate: -50% -50%;
+  background: #fffa;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px white;
+}
+.hand-practice details {
+  margin-bottom: 0.75rem;
+}
+.hand-practice summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent-text);
 }
