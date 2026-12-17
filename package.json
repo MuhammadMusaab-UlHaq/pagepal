@@ -16,6 +16,10 @@
     "get-voice-model": "node scripts/get-voice-model.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/lexend": "^5.3.1",
+    "@fontsource-variable/literata": "^5.3.1",
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
     "@huggingface/transformers": "4.3.2",
     "@mediapipe/tasks-vision": "^0.10.18",
     "@realeye-io/webcam-eyetracker-light-open": "^1.1.0",

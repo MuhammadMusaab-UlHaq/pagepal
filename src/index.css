@@ -1,16 +1,5 @@
 :root {
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
-  color-scheme: light dark; /* theme.ts always sets light or dark inline on <html>; this is the fallback */
-  /* One accent. Text, muted and accent are at least 5.8:1 on page, surface and tint in both schemes;
-     --line is only decoration. */
-  --page: light-dark(#f7f6f2, #18191c);
-  --surface: light-dark(#ffffff, #232529);
-  --tint: light-dark(#ecebe6, #2e3035); /* hover, notices and empty thumbnails */
-  --text: light-dark(#1f2023, #e8e6e1);
-  --muted: light-dark(#53565c, #b2b0aa);
-  --line: light-dark(#d6d4ce, #3d3f44);
-  --accent: light-dark(#1d58a8, #8fb8f5);
-  --on-accent: light-dark(#ffffff, #10161f);
+  font-family: 'Lexend Variable', 'Segoe UI', sans-serif;
 }
 
 body {
@@ -94,6 +83,10 @@ button[aria-disabled='true'] {
   min-height: 100dvh;
 }
 
+.app-shell.focus-mode {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .icon-rail {
   position: sticky;
   top: 0;
@@ -104,8 +97,22 @@ button[aria-disabled='true'] {
   gap: 1rem;
   height: 100dvh;
   padding: 1rem 0.5rem;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--bg-rail);
+  border-right: 1px solid var(--hairline);
+}
+
+.rail-mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 0.5rem;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: 'Literata Variable', Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 700;
 }
 
 .rail-links,
@@ -126,28 +133,128 @@ button[aria-disabled='true'] {
   justify-content: center;
   gap: 0.25rem;
   width: 100%;
-  min-height: 4.5rem;
+  min-height: 3.75rem;
   padding: 0.5rem 0.25rem;
   border: none;
   border-radius: 0.75rem;
   background: none;
-  color: var(--text);
+  color: var(--ink-primary);
+  border-radius: 14px;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.2;
   text-align: center;
   text-decoration: none;
 }
 
 .rail-item:hover {
-  background: var(--tint);
+  background: var(--bg-subtle);
 }
 
 /* After :hover, so the current page and a switched-on toggle keep their fill. */
 .rail-item[aria-current='page'],
 .rail-item[aria-pressed='true'] {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.account-popover-anchor {
+  position: relative;
+}
+
+.settings-drawer-anchor {
+  position: relative;
+}
+
+.settings-drawer {
+  position: fixed;
+  z-index: 40;
+  bottom: 1rem;
+  left: 6.25rem;
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.75rem;
+  width: min(24rem, calc(100vw - 7rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.settings-drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.settings-drawer-heading h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.settings-description,
+.settings-drawer .field-hint {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+
+.settings-drawer label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.settings-drawer select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.speech-rate-control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.speech-rate-control input {
+  flex: 1;
+  min-height: 3rem;
+  accent-color: var(--accent-fill);
+}
+
+.speech-rate-control output {
+  min-width: 3rem;
+  font-size: 0.875rem;
+  text-align: end;
+}
+
+.account-popover {
+  position: absolute;
+  z-index: 30;
+  left: calc(100% + 0.75rem);
+  bottom: 0;
+  width: 18rem;
+  padding: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  box-shadow: 0 0.75rem 2rem rgb(36 31 28 / 0.18);
+}
+
+.account-popover p {
+  margin: 0.5rem 0 1rem;
+  color: var(--ink-secondary);
 }
 
 /* Clear space, so Sign out isn't pressed by mistake on the way to Dark mode */
@@ -271,7 +378,177 @@ button.quiet {
 
 .library-screen h1 {
   margin: 0 0 0.25rem;
+  font-family: var(--font-display);
   font-size: 2.25rem;
+}
+
+.library-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.library-header .account-line {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.continue-reading {
+  box-sizing: border-box;
+  margin: 0 0 2rem;
+  padding: 28px 32px;
+  border-radius: 20px;
+  background: var(--bg-surface);
+}
+
+.continue-eyebrow {
+  margin: 0 0 0.5rem;
+  color: var(--sage-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.continue-reading h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.continue-status {
+  margin: 0 0 1rem;
+  color: var(--ink-secondary);
+}
+
+.reading-progress {
+  width: min(28rem, 100%);
+  height: 6px;
+  margin: 0 0 1.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sage-soft);
+}
+
+.reading-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sage-fill);
+}
+
+.library-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+}
+
+.library-tools input,
+.library-tools select {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--ink-muted);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.doc-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hairline);
+  list-style: none;
+}
+
+.doc-list-item {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  min-height: 6.5rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--hairline);
+  background: transparent;
+}
+
+.doc-list-item:focus-within {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}
+
+.doc-list-item button:focus-visible {
+  outline: none;
+}
+
+.doc-copy {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.doc-copy h2 {
+  margin: 0 0 0.25rem;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+}
+
+.doc-copy p {
+  margin: 0;
+  color: var(--ink-muted);
+}
+
+.doc-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.no-text-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 0.25rem;
+  padding: 0 0.75rem;
+  border-radius: 999px;
+  background: var(--ochre-soft);
+  color: var(--ochre-text);
+}
+
+.empty-shelf,
+.empty-filter {
+  padding: 2rem 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.empty-shelf h2 {
+  margin: 0 0 1rem;
+  font-family: var(--font-display);
+}
+
+.drop-overlay {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  pointer-events: none;
 }
 
 .account-line {
@@ -293,25 +570,6 @@ button.quiet {
   margin: 0;
 }
 
-.doc-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  gap: 1.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.doc-card {
-  position: relative; /* for Open's ::after */
-  display: flex;
-  flex-direction: column;
-  overflow: hidden; /* clips the first-page picture to the rounded corners */
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-}
-
 /* Covers the card, so a click anywhere on it opens the PDF. Focus still shows on the button itself. */
 .open-button::after {
   content: '';
@@ -322,55 +580,15 @@ button.quiet {
 /* Positioned, so it sits above Open's ::after; and quieter than Open */
 .remove-button {
   position: relative;
+  z-index: 1;
   border: 1px solid var(--line);
   color: var(--muted);
 }
 
-/* The top of the first page. Pages stay white in dark mode, as in the reader. */
-.doc-thumb {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  object-fit: cover;
-  object-position: top;
-  background: var(--tint);
-  border-bottom: 1px solid var(--line);
-}
-
-.doc-thumb-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-}
-
-.doc-thumb-empty .icon {
-  width: 3rem;
-  height: 3rem;
-}
-
-.doc-card-body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  padding: 1.25rem 1.5rem 1.5rem;
-}
-
-.doc-card h2 {
-  margin: 0 0 0.5rem;
-  font-size: 1.375rem;
-  overflow-wrap: anywhere;
-}
-
-.doc-card p {
-  margin: 0;
-  color: var(--muted);
-}
-
-.doc-card .actions {
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: 1.5rem;
+@media (max-width: 640px) {
+  .doc-copy {
+    flex-basis: 100%;
+  }
 }
 
 dialog {
@@ -382,6 +600,122 @@ dialog {
   border-radius: 0.75rem;
   background: var(--surface);
   color: var(--text);
+}
+
+dialog.camera-dialog {
+  box-sizing: border-box;
+  width: min(56rem, calc(100vw - 3rem));
+  max-width: none;
+}
+
+.camera-consent-layout {
+  display: grid;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.camera-consent-illustration {
+  width: min(20rem, 100%);
+  margin: 0 auto;
+}
+
+.camera-consent-illustration svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.camera-check-grid {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.camera-checklist {
+  padding: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.5rem;
+  background: var(--bg-subtle);
+}
+
+.camera-checklist p {
+  font-weight: 600;
+}
+
+.calibration-progress {
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sage-soft);
+}
+
+.calibration-progress span {
+  display: block;
+  height: 100%;
+  background: var(--sage-fill);
+}
+
+.calibration-result {
+  display: grid;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.calibration-result-diagram {
+  display: block;
+  width: min(12rem, 100%);
+  height: auto;
+  margin-inline: auto;
+}
+
+.calibration-result-data > p {
+  margin: 0 0 0.75rem;
+}
+
+.calibration-error-meter {
+  height: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--bg-subtle);
+}
+
+.calibration-error-meter span {
+  display: block;
+  height: 100%;
+  background: var(--accent-fill);
+}
+
+.calibration-dot-results {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0.75rem 0 0;
+  padding-left: 1.5rem;
+}
+
+.calibration-dot-results li {
+  padding-left: 0.25rem;
+}
+
+.calibration-dot-results li span:last-child {
+  margin-left: 0.5rem;
+  color: var(--ink-secondary);
+}
+
+@media (min-width: 48rem) {
+  .camera-consent-layout {
+    grid-template-columns: minmax(12rem, 0.8fr) minmax(0, 1.2fr);
+  }
+
+  .camera-check-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(14rem, 0.8fr);
+  }
+
+  .calibration-result {
+    grid-template-columns: minmax(10rem, 0.7fr) minmax(0, 1.3fr);
+  }
 }
 
 dialog::backdrop {
@@ -410,6 +744,10 @@ dialog p {
   padding: 1rem;
 }
 
+.reader-layout.buddy-collapsed {
+  grid-template-columns: minmax(0, 1fr) 8rem;
+}
+
 .reader-main {
   display: flex;
   flex-direction: column;
@@ -426,6 +764,100 @@ dialog p {
   margin: 0;
   font-size: 1.75rem;
   overflow-wrap: anywhere;
+}
+
+.reader-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.reader-title-row .reader-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.focus-mode-toggle {
+  flex: none;
+  min-width: 7rem;
+  padding-inline: 0.75rem;
+  white-space: nowrap;
+}
+
+.studying-pill-anchor {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+
+.studying-status-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  max-width: min(32rem, 48vw);
+  min-height: 3rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--hairline);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.studying-status-pill > span:first-child {
+  flex: none;
+  color: var(--sage-text);
+}
+
+.studying-status-pill[aria-expanded='true'] {
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.studying-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studying-pill-popover {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  display: grid;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: min(30rem, calc(100vw - 3rem));
+  padding: 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.studying-pill-popover p {
+  margin: 0.25rem 0 0;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.reader-progress {
+  flex: none;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sage-soft);
+}
+
+.reader-progress span {
+  display: block;
+  height: 100%;
+  background: var(--sage-fill);
 }
 
 /* On short windows the pages keep as much height as they can */
@@ -506,15 +938,20 @@ dialog p {
 
 /* The page colour in light mode is warmer and softer than white for long reading */
 .text-view {
-  background: light-dark(var(--page), var(--surface));
+  background: var(--reader-bg, var(--bg-surface));
 }
 
 .text-column {
-  max-width: 28em; /* about 65 characters a line */
+  box-sizing: border-box;
+  width: min(var(--reader-measure, 62ch), calc(100% - 2rem));
   margin: 0 auto;
   padding: 2rem 2rem 50vh; /* room to bring the last paragraphs up to the top */
-  font-size: 1.25rem;
-  line-height: 1.75;
+  background: var(--reader-bg, var(--bg-surface));
+  color: var(--reader-ink, var(--ink-primary));
+  font-family: var(--reader-font, 'Lexend Variable', 'Segoe UI', sans-serif);
+  font-size: var(--reader-size, 19px);
+  line-height: var(--reader-lh, 1.85);
+  letter-spacing: var(--reader-ls, 0.018em);
 }
 
 .text-column h2 {
@@ -528,18 +965,104 @@ dialog p {
   scroll-margin-top: 2rem;
 }
 
+.text-column p.paragraph-dimmed {
+  opacity: 0.62;
+  transition: opacity 120ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-column p.paragraph-dimmed {
+    transition: none;
+  }
+}
+
 .control-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  box-sizing: border-box;
+  flex: none;
+  height: 4.5rem;
+  min-height: 4.5rem;
   gap: 0.5rem 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem;
 }
 
 .control-group {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  flex: none;
   gap: 0.5rem;
+}
+
+.view-controls,
+.navigate-controls,
+.page-zoom-controls {
+  padding-right: 0.75rem;
+  border-right: 1px solid var(--hairline);
+}
+
+.reader-prefs-slot {
+  position: relative;
+  display: inline-flex;
+}
+
+.control-bar[data-view='text'] .reader-prefs-slot {
+  visibility: visible;
+}
+
+.control-bar[data-view='pdf'] .reader-prefs-slot {
+  visibility: hidden;
+}
+
+.reader-prefs-popover {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 0.75rem);
+  left: 0;
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 3rem));
+  max-height: min(32rem, 70vh);
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0.75rem 2rem rgb(36 31 28 / 0.18);
+}
+
+.reader-prefs-group {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+.reader-prefs-group legend {
+  margin-bottom: 0.375rem;
+  font-weight: 700;
+}
+
+.reader-prefs-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.reader-prefs-popover button {
+  min-width: 48px;
+  min-height: 48px;
+  padding-inline: 0.625rem;
+}
+
+.reader-prefs-popover button[role='radio'][aria-checked='true'],
+.reader-prefs-popover button[role='switch'][aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* Quiet tools, so the pages stay what stands out */
@@ -625,6 +1148,7 @@ dialog p {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
+  flex: 0 0 auto;
   gap: 0.5rem 1rem;
   margin-left: auto;
 }
@@ -777,6 +1301,38 @@ a.outline-item {
   gap: 1rem;
   min-height: 0;
   overflow-y: auto; /* on a short screen the whole column scrolls, so nothing in it is ever cut off */
+}
+
+.buddy-column-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 0;
+}
+
+.buddy-column-content[hidden] {
+  display: none;
+}
+
+.buddy-collapse-toggle {
+  min-height: 3rem;
+  padding-inline: 0.75rem;
+}
+
+.buddy-dock-badge {
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.5rem;
+  background: var(--sage-soft);
+  color: var(--sage-text);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.buddy-column.collapsed {
+  gap: 0.5rem;
 }
 
 .buddy-card,
@@ -1014,6 +1570,17 @@ dialog .camera-live {
   font-size: 1rem;
 }
 
+.why-toggle {
+  min-height: 3rem;
+  margin-top: 0.25rem;
+  padding-inline: 0.5rem;
+  text-align: start;
+}
+
+.why-now[hidden] {
+  display: none;
+}
+
 .why-now dt {
   color: var(--muted);
   font-weight: 600;
@@ -1049,6 +1616,28 @@ dialog .camera-live {
 .buddy-writing {
   color: var(--muted);
   font-style: italic;
+}
+
+.writing-skeleton {
+  display: grid;
+  gap: 0.625rem;
+  padding: 0.25rem 0;
+}
+
+.writing-skeleton span {
+  display: block;
+  width: 100%;
+  height: 0.875rem;
+  border-radius: 0.375rem;
+  background: var(--tint);
+}
+
+.writing-skeleton span:nth-child(2) {
+  width: 82%;
+}
+
+.writing-skeleton span:nth-child(3) {
+  width: 58%;
 }
 
 /* Ask your buddy: below Messages, folded to one button until opened. Open, it takes its own height, and the
@@ -1129,7 +1718,30 @@ dialog .camera-live {
 /* The quiz: options stacked full width, so long ones wrap and every target is big. No green or red: the one
    accent marks the right answer, and words say which was right and which was picked. */
 .quiz-progress {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
   color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.quiz-progress-dots {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.quiz-progress-dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--bg-surface);
+}
+
+.quiz-progress-dot.current {
+  border-color: var(--accent-text);
+  background: var(--accent-text);
 }
 
 .quiz-question {
@@ -1151,6 +1763,70 @@ dialog .camera-live {
   font-weight: 700;
 }
 
+.quiz-key-hint {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  margin-right: 0.25rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.375rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-weight: 700;
+}
+
+.quiz-feedback-icon {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.selection-ask-button {
+  position: fixed;
+  z-index: 20;
+  min-width: 8rem;
+  min-height: 3rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.mic-button {
+  min-height: 3rem;
+  padding-inline: 0.75rem;
+}
+
+.mic-level-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mic-level-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.mic-level-meter {
+  display: flex;
+  gap: 0.2rem;
+  min-width: 5rem;
+  min-height: 1rem;
+}
+
+.mic-level-step {
+  flex: 1 1 0;
+  border-radius: 0.2rem;
+  background: var(--tint);
+}
+
+.mic-level-step.active {
+  background: var(--sage-fill);
+}
 .quiz-results {
   margin: 0 0 1rem;
   padding: 0;
@@ -1194,6 +1870,43 @@ dialog .camera-live {
 
 .reader-message h1 + .actions {
   margin-top: 1.5rem;
+}
+
+.drop-guard-message {
+  position: fixed;
+  z-index: 1000;
+  right: 1rem;
+  bottom: 1rem;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 1rem;
+}
+
+.status-tray {
+  position: fixed;
+  z-index: 100;
+  right: 1rem;
+  bottom: 1rem;
+  display: grid;
+  gap: 0.25rem;
+  box-sizing: border-box;
+  width: min(32rem, calc(100vw - 2rem));
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--hairline);
+  border-left: 0.25rem solid var(--accent-text);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+}
+
+.status-tray span {
+  color: var(--ink-secondary);
 }
 
 /* Opt-in live gaze debug overlay (Ctrl+Shift+G or ?debug=gaze) */
@@ -1352,6 +2065,23 @@ dialog .camera-live {
   margin: 1.5rem 0 0;
 }
 
+.summary-narrative {
+  max-width: 70ch;
+  margin: 0.75rem 0 1rem;
+  padding: 1rem 1.25rem;
+  border-left: 0.25rem solid var(--sage-text);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+}
+
+.summary-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
 .summary-stats > div {
   padding: 1rem 1.25rem;
   background: var(--surface);
@@ -1399,7 +2129,26 @@ dialog .camera-live {
   gap: 0.5rem;
 }
 
+.timeline-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--hairline);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  text-align: start;
+}
+
+.timeline-filter[aria-pressed='true'] {
+  border-color: var(--accent-text);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
 .timeline-swatch {
+  flex: none;
   width: 1rem;
   height: 1rem;
   border-radius: 4px;
@@ -1415,6 +2164,10 @@ dialog .camera-live {
   flex-basis: 0;
   min-width: 2px;
   border-radius: 4px;
+}
+
+.timeline-part.dimmed {
+  opacity: 0.25;
 }
 
 .timeline .focused {
@@ -1440,6 +2193,10 @@ dialog .camera-live {
   margin-top: 0.25rem;
   color: var(--muted);
   font-size: 1rem;
+}
+
+.timeline-filter-hint {
+  margin: 0 0 0.5rem;
 }
 
 .timeline-words {
@@ -1501,6 +2258,13 @@ dialog .camera-live {
   border: 1px solid var(--line);
   border-radius: 0.75rem;
   line-height: 1.6;
+}
+
+.reread-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  color: var(--accent-text);
 }
 
 .summary-links {

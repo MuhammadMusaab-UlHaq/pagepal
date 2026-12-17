@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light dark;
+
+  --font-display: 'Literata Variable', Georgia, serif;
+
+  --bg-canvas: light-dark(#F4EFE6, #191614);
+  --bg-surface: light-dark(#FAF7F2, #211D1A);
+  --bg-subtle: light-dark(#ECE4D7, #2B2622);
+  --bg-rail: light-dark(#EFE9DE, #151311);
+  --hairline: light-dark(rgba(36, 31, 28, 0.10), rgba(239, 234, 226, 0.10));
+
+  --ink-primary: light-dark(#241F1C, #EFEAE2);
+  --ink-secondary: light-dark(#4B433D, #C4BBB0);
+  --ink-muted: light-dark(#574F48, #B0A69B);
+
+  --accent-text: light-dark(#85381D, #E69A7B);
+  --accent-fill: light-dark(#9A4526, #E08E6D);
+  --accent-on-fill: light-dark(#FAF7F2, #191614);
+  --accent-soft: light-dark(rgba(154, 69, 38, 0.13), rgba(224, 142, 109, 0.16));
+  --focus-ring: light-dark(#85381D, #E69A7B);
+
+  --sage-text: light-dark(#47543A, #9FB08D);
+  --sage-fill: light-dark(#566447, #96A684);
+  --sage-soft: light-dark(rgba(86, 100, 71, 0.14), rgba(150, 166, 132, 0.16));
+  --ochre-text: light-dark(#6E4519, #DFA966);
+  --ochre-soft: light-dark(rgba(110, 69, 25, 0.13), rgba(217, 163, 95, 0.16));
+
+  /* Compatibility aliases for the existing UI. */
+  --page: var(--bg-canvas);
+  --surface: var(--bg-surface);
+  --tint: var(--bg-subtle);
+  --text: var(--ink-primary);
+  --muted: var(--ink-muted);
+  --line: var(--hairline);
+  --accent: var(--accent-fill);
+  --on-accent: var(--accent-on-fill);
+  --focused: var(--focus-ring);
+  --away: var(--ochre-text);
+  --paused: var(--ochre-text);
+  --off-track: var(--accent-text);
+}
