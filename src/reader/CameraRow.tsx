@@ -58,7 +58,8 @@ export function CameraRow({
   )
 }
 
-function cameraLine(
+// oxlint-disable-next-line react/only-export-components
+export function cameraLine(
   hasText: boolean,
   status: SessionStatus,
   camera: SessionCamera,

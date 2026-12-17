@@ -1,5 +1,5 @@
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import {
   ApiError,
@@ -19,12 +19,14 @@ import {
 } from '../attention/gaze.ts'
 import { publishGazeDiag } from '../attention/gazeDiag.ts'
 import * as session from '../attention/session.ts'
+import { resetFocusMode, setFocusMode, useFocusMode } from '../focusMode.ts'
+import { computeReadingProgress } from '../library/libraryHelpers.ts'
 import { locationOfBox, paragraphAtLocation } from '../pdf/paragraphGeometry.ts'
 import { loadPdfjs, PDFJS_DOCUMENT_OPTIONS } from '../pdf/pdfjs.ts'
 import type { FindResult, JumpKind, PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { BuddyPanel } from '../reader/BuddyPanel.tsx'
 import { CameraDialog, type CameraDialogStep } from '../reader/CameraDialog.tsx'
-import type { ChatTurn } from '../reader/ChatBox.tsx'
+import type { ChatPrefill, ChatTurn } from '../reader/ChatBox.tsx'
 import { chatPages, chatParagraphIds } from '../reader/chatContext.ts'
 import { ControlBar } from '../reader/ControlBar.tsx'
 import { FindBar } from '../reader/FindBar.tsx'
@@ -34,10 +36,13 @@ import { buddyTrouble, chatNoText, type BuddyAnswer } from '../reader/offerText.
 import { PdfView } from '../reader/PdfView.tsx'
 import { savePositionNow, savePositionSoon } from '../reader/positionSaver.ts'
 import { SessionControls } from '../reader/SessionControls.tsx'
+import { StudyingStatusPill } from '../reader/StudyingStatusPill.tsx'
+import { isReaderShortcutAllowed } from '../reader/readerShortcuts.ts'
 import { TextView, type TextStart } from '../reader/TextView.tsx'
 import { useSession } from '../reader/useSession.ts'
 import { placeToReturnTo, type Place, type ViewSwitch } from '../reader/viewSwitch.ts'
 import { LIBRARY_PATH, navigate, summaryPath } from '../router.ts'
+import { useDropGuard } from '../useDropGuard.ts'
 import type { Box, Intervention, InterventionKind, Paragraph, PdfLocation, ReadingPosition, StudyDoc, Zoom } from '../types.ts'
 
 /**
@@ -55,6 +60,7 @@ interface BackPlace {
 
 interface ReaderScreenProps {
   docId: string
+  initialParagraphId: string | null
 }
 
 type Load =
@@ -71,9 +77,10 @@ interface OpenedDoc {
   outline: OutlineItem[] | null // the PDF's own; null when it has none
 }
 
-export function ReaderScreen({ docId }: ReaderScreenProps) {
+export function ReaderScreen({ docId, initialParagraphId }: ReaderScreenProps) {
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0) // "Try again" loads the doc again
+  const dropMessage = useDropGuard()
 
   useEffect(() => {
     let ignore = false // StrictMode runs effects twice in development
@@ -119,9 +126,27 @@ export function ReaderScreen({ docId }: ReaderScreenProps) {
 
   if (load.status === 'ready') {
     const { name } = load.opened.doc
-    return <Reader opened={load.opened} onCantShow={() => setLoad({ status: 'cantShow', name })} />
+    return (
+      <>
+        <Reader
+          opened={load.opened}
+          initialParagraphId={initialParagraphId}
+          onCantShow={() => setLoad({ status: 'cantShow', name })}
+          dropMessage={dropMessage}
+        />
+      </>
+    )
   }
-  return <LoadMessage load={load} onTryAgain={tryAgain} />
+  return (
+    <>
+      <LoadMessage load={load} onTryAgain={tryAgain} />
+      <DropGuardMessage message={dropMessage} />
+    </>
+  )
+}
+
+function DropGuardMessage({ message }: { message: string }) {
+  return message ? <p className="drop-guard-message" role="status" aria-live="polite">{message}</p> : null
 }
 
 /** Shown in the reader's place while the doc loads, or when it can't be shown. */
@@ -188,17 +213,33 @@ function LoadMessage({ load, onTryAgain }: { load: Exclude<Load, { status: 'read
 
 interface ReaderProps {
   opened: OpenedDoc
+  initialParagraphId: string | null
   onCantShow: () => void
+  dropMessage: string
 }
 
 /** The title, the page area and the control bar, with the buddy and Messages on the right. */
-function Reader({ opened, onCantShow }: ReaderProps) {
+function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderProps) {
   const { doc, position, pdfDocument, outline } = opened
+  const initialParagraph =
+    initialParagraphId === null
+      ? null
+      : doc.sections.flatMap((section) => section.paragraphs).find((paragraph) => paragraph.id === initialParagraphId) ??
+        null
+  const initialTextParagraphId =
+    initialParagraph?.id ?? (position?.view === 'text' ? position.paragraphId : null)
+  const initialZoom: Zoom = position?.view === 'text' ? position.zoom : position?.location.zoom ?? 'page-width'
   const hasText = doc.sections.some((section) => section.paragraphs.length > 0)
   const [view, setView] = useState<'pdf' | 'text'>(position?.view === 'text' && hasText ? 'text' : 'pdf')
-  const [pdfStart, setPdfStart] = useState(position?.view === 'pdf' ? position.location : null)
+  const [pdfStart, setPdfStart] = useState(
+    initialParagraph !== null
+      ? locationOfBox(initialParagraph.boxes[0], initialZoom)
+      : position?.view === 'pdf'
+        ? position.location
+        : null,
+  )
   const [textStart, setTextStart] = useState<TextStart | null>(
-    position?.view === 'text' ? { paragraphId: position.paragraphId } : null,
+    initialTextParagraphId === null ? null : { paragraphId: initialTextParagraphId },
   )
   const [controls, setControls] = useState<PdfControls | null>(null) // null until the pages show
   const [pageNumber, setPageNumber] = useState(pdfStart?.pageNumber ?? 1)
@@ -206,31 +247,40 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findResult, setFindResult] = useState<FindResult | null>(null)
+  const [activeTextParagraphId, setActiveTextParagraphId] = useState<string | null>(initialTextParagraphId)
+  const [textPage, setTextPage] = useState<number | null>(
+    initialParagraph?.page ?? (position?.view === 'text' ? position.page ?? null : null),
+  )
   const [backStack, setBackStack] = useState<BackPlace[]>([]) // where each jump in this view started, latest last
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
   const [summaryFailing, setSummaryFailing] = useState(false)
+  const [buddyCollapsed, setBuddyCollapsed] = useState(() => window.matchMedia('(max-width: 1000px)').matches)
   const [cameraDialogStep, setCameraDialogStep] = useState<CameraDialogStep | null>(null)
   const [cameraDialogFromStart, setCameraDialogFromStart] = useState(false)
+  const [cameraDialogCalibrate, setCameraDialogCalibrate] = useState(false)
   const openedFromCheck = useRef(false)
+  const cameraDialogFromPill = useRef(false)
   // The offer said Yes to, until the next or Close
   const [accepted, setAccepted] = useState<Intervention | null>(null)
   const [answer, setAnswer] = useState<BuddyAnswer | null>(null) // the buddy's answer to `accepted`
   const answerRequest = useRef<AbortController | null>(null) // the Groq call in flight, if any
   const [notNow, setNotNow] = useState<InterventionKind | null>(null) // until the next offer or a change of session
   const [chat, setChat] = useState<ChatTurn | null>(null) // the chat question and its answer, until Clear or the next
+  const [chatPrefill, setChatPrefill] = useState<ChatPrefill | null>(null)
+  const chatPrefillNonce = useRef(0)
   const chatRequest = useRef<AbortController | null>(null) // the chat call in flight, if any
   const lastChat = useRef<ChatAsk | null>(null) // for Try again: the same question about the same text
   const sessionNow = useSession()
   const readerGone = useRef(new AbortController()) // aborted when the reader closes
   const lastLocation = useRef(pdfStart) // the PDF view's latest place, carried into Text view
-  const lastParagraphId = useRef(textStart?.paragraphId ?? null) // Text view's latest paragraph, carried into the PDF view
+  const lastParagraphId = useRef(initialTextParagraphId) // Text view's latest paragraph, carried into the PDF view
   // Feeds the session's rereading and end-of-section rules. undefined until the view showing now first reports.
   const reportedParagraphId = useRef<string | null | undefined>(undefined)
   const nextChangeIsJump = useRef(true) // opening the PDF lands somewhere, as a jump does
   const jumpExpiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   // The PDF view's zoom. Text view keeps it, and saves it with its own place, for when the pages show again.
-  const pdfZoom = useRef<Zoom>(position?.view === 'text' ? position.zoom : (pdfStart?.zoom ?? 'page-width'))
+  const pdfZoom = useRef<Zoom>(initialZoom)
   const lastSwitch = useRef<ViewSwitch | null>(null)
   const findOpener = useRef<Element | null>(null) // had focus when the search bar opened
   const findPlaceSaved = useRef(false) // since the search bar opened, for Back
@@ -240,9 +290,20 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const sessionButtonRef = useRef<HTMLButtonElement>(null)
   const undoButtonRef = useRef<HTMLButtonElement>(null)
   const cameraToggleRef = useRef<HTMLButtonElement>(null)
+  const studyingPillRef = useRef<HTMLButtonElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const focusMode = useFocusMode()
+
+  useLayoutEffect(() => () => resetFocusMode(), [])
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1000px)')
+    const onChange = (event: MediaQueryListEvent) => setBuddyCollapsed(event.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     document.title = `${doc.name} – PagePal`
@@ -318,6 +379,34 @@ function Reader({ opened, onCantShow }: ReaderProps) {
       document.removeEventListener('visibilitychange', onVisibilityChange)
       saveNow()
     }
+  }, [])
+
+  // Opening a document is reading activity too: update its saved position timestamp even before the student moves.
+  useEffect(() => {
+    if (initialParagraph !== null) {
+      if (view === 'pdf') {
+        savePlace({
+          view: 'pdf',
+          location: pdfStart ?? locationOfBox(initialParagraph.boxes[0], initialZoom),
+        })
+      } else {
+        savePlace({
+          view: 'text',
+          paragraphId: initialParagraph.id,
+          zoom: initialZoom,
+          page: initialParagraph.page,
+        })
+      }
+    } else if (position !== null) {
+      savePlace(position)
+    } else if (view === 'pdf') {
+      savePlace({ view: 'pdf', location: pdfStart ?? { pageNumber: 1, left: 0, top: 0, zoom: 'page-width' } })
+    } else {
+      const first = doc.sections.find((section) => section.paragraphs.length > 0)?.paragraphs[0]
+      if (first) savePlace({ view: 'text', paragraphId: first.id, zoom: pdfZoom.current, page: first.page })
+    }
+    // The mount-time place is intentional; later saves come from movement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // An open session comes back paused. Leaving the reader pauses this PDF's session.
@@ -399,8 +488,13 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   function onParagraphChange(paragraphId: string) {
     lastParagraphId.current = paragraphId
+    setActiveTextParagraphId(paragraphId)
     noteLanding({ view: 'text', paragraphId })
-    savePlace({ view: 'text', paragraphId, zoom: pdfZoom.current })
+    const page = findParagraph(paragraphId)?.page
+    setTextPage(page ?? null)
+    savePlace(page === undefined
+      ? { view: 'text', paragraphId, zoom: pdfZoom.current }
+      : { view: 'text', paragraphId, zoom: pdfZoom.current, page })
     reportParagraph(paragraphId)
   }
 
@@ -498,6 +592,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
       setView('text')
       return
     }
+
     const paragraph = lastParagraphId.current === null ? null : findParagraph(lastParagraphId.current)
     let location = paragraph ? locationOfBox(paragraph.boxes[0], pdfZoom.current) : null
     if (back?.view === 'pdf') location = back.location
@@ -505,6 +600,37 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     setPdfStart(location)
     setPageNumber(location?.pageNumber ?? 1)
     setView('pdf')
+  }
+
+  function toggleFocusMode() {
+    markJump()
+    setFocusMode(!focusMode)
+  }
+
+  function onPageAreaKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const target = event.nativeEvent.target
+    const allowed = isReaderShortcutAllowed({
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      repeat: event.repeat,
+      target: target instanceof HTMLElement ? target : null,
+    })
+    if (!allowed) return
+    const key = event.key.toLowerCase()
+    if (key === 't' && hasText) {
+      event.preventDefault()
+      toggleView()
+    } else if (key === 'f') {
+      event.preventDefault()
+      toggleFocusMode()
+    } else if (view === 'pdf' && controls && (event.key === '[' || event.key === ']')) {
+      event.preventDefault()
+      controls.turnPage(pageNumber + (event.key === '[' ? -1 : 1))
+    } else if (view === 'pdf' && event.key === '/' && controls && hasText) {
+      event.preventDefault()
+      openFind()
+    }
   }
 
   function findParagraph(paragraphId: string): Paragraph | null {
@@ -531,6 +657,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   /** First time asks whether to use the camera; when chosen 'on', opens the camera check alongside starting. */
   function pressStart() {
     openedFromCheck.current = false
+    setCameraDialogCalibrate(false)
     setCameraDialogFromStart(true)
     if (sessionNow.cameraChoice === 'notAsked') {
       setCameraDialogStep('ask')
@@ -546,15 +673,19 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     void startSession()
   }
 
-  function changeCameraOn(on: boolean) {
-    openedFromCheck.current = false
+  function changeCameraOn(on: boolean, fromPill = false) {
+    openedFromCheck.current = fromPill && on && sessionStatus === 'running'
+    cameraDialogFromPill.current = openedFromCheck.current
+    setCameraDialogCalibrate(false)
     setCameraDialogFromStart(false)
     session.setCameraOn(on)
     if (on && sessionStatus === 'running') setCameraDialogStep('check')
   }
 
-  function openCameraCheck() {
+  function openCameraCheck(fromPill = false, calibrate = false) {
     openedFromCheck.current = true
+    cameraDialogFromPill.current = fromPill
+    setCameraDialogCalibrate(calibrate)
     setCameraDialogFromStart(false)
     session.checkingCamera()
     setCameraDialogStep('check')
@@ -562,9 +693,10 @@ function Reader({ opened, onCantShow }: ReaderProps) {
 
   function skipCameraThisSession() {
     const moveFocusToToggle = openedFromCheck.current
+    const returnTarget = cameraDialogFromPill.current ? studyingPillRef.current : cameraToggleRef.current
     openedFromCheck.current = false
     flushSync(() => session.skipCamera())
-    if (moveFocusToToggle) cameraToggleRef.current?.focus()
+    if (moveFocusToToggle) returnTarget?.focus()
   }
 
   /** False if the session didn't start. */
@@ -712,6 +844,11 @@ function Reader({ opened, onCantShow }: ReaderProps) {
     setChat(null)
   }
 
+  function prefillChat(question: string) {
+    chatPrefillNonce.current += 1
+    setChatPrefill({ text: question, nonce: chatPrefillNonce.current })
+  }
+
   function currentPlace(): Place | null {
     if (view === 'pdf') return lastLocation.current && { view: 'pdf', location: lastLocation.current }
     return lastParagraphId.current === null ? null : { view: 'text', paragraphId: lastParagraphId.current }
@@ -760,14 +897,51 @@ function Reader({ opened, onCantShow }: ReaderProps) {
   const canUndoEnd = sessionNow.docId === doc.id && sessionNow.canUndoEnd
   const otherPausedMinutes =
     sessionNow.docId !== doc.id && sessionNow.status === 'paused' ? sessionNow.activeMinutes : null
+  const progress = computeReadingProgress(view === 'pdf' ? pageNumber : textPage, pdfDocument.numPages)
 
   return (
-    <div className="reader-layout">
+    <div className={buddyCollapsed ? 'reader-layout buddy-collapsed' : 'reader-layout'}>
       <main className="reader-main">
-        <h1 className="reader-title" title={doc.name}>
-          {doc.name}
-        </h1>
-        <div className="page-area">
+        <div className="reader-title-row">
+          <h1 className="reader-title" title={doc.name}>
+            {doc.name}
+          </h1>
+          <StudyingStatusPill
+            hasText={hasText}
+            status={sessionStatus}
+            activeMinutes={sessionNow.activeMinutes}
+            camera={sessionNow.camera}
+            choice={sessionNow.cameraChoice}
+            cameraSkipped={sessionNow.docId === doc.id && sessionNow.cameraSkipped}
+            faceMissing={sessionNow.docId === doc.id && sessionNow.faceMissing}
+            gaze={sessionNow.gaze}
+            triggerRef={studyingPillRef}
+            onCheckCamera={() => openCameraCheck(true)}
+            onCalibrate={() => openCameraCheck(true, true)}
+            onCameraOn={(on) => changeCameraOn(on, true)}
+          />
+          <button
+            type="button"
+            className="focus-mode-toggle"
+            aria-pressed={focusMode}
+            aria-keyshortcuts="F"
+            title={focusMode ? 'Exit focus (F)' : 'Focus (F)'}
+            onClick={toggleFocusMode}
+          >
+            {focusMode ? 'Exit focus' : 'Focus'}
+          </button>
+        </div>
+        <div
+          className="reader-progress"
+          role="progressbar"
+          aria-label="Reading progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress === null ? 0 : Math.round(progress * 100)}
+        >
+          <span style={{ width: progress === null ? '0%' : `${progress * 100}%` }} />
+        </div>
+        <div className="page-area" onKeyDown={onPageAreaKeyDown}>
           {outlineOpen && controls && (
             <OutlinePanel
               outline={outline}
@@ -798,6 +972,9 @@ function Reader({ opened, onCantShow }: ReaderProps) {
               label={`Text of “${doc.name}”`}
               viewRef={textViewRef}
               onParagraphChange={onParagraphChange}
+              activeParagraphId={activeTextParagraphId}
+              buddyCollapsed={buddyCollapsed}
+              onAskSelection={prefillChat}
             />
           )}
         </div>
@@ -837,6 +1014,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         />
       </main>
       <BuddyPanel
+        collapsed={buddyCollapsed}
+        onToggleCollapsed={() => setBuddyCollapsed((collapsed) => !collapsed)}
         hasText={hasText}
         sections={doc.sections}
         status={sessionStatus}
@@ -857,6 +1036,10 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         answer={answer}
         onRetryAnswer={() => accepted && writeAnswer(accepted)}
         onQuizFinished={(correct, total) => accepted && session.quizAnswered(accepted.id, correct, total)}
+        onReviewSection={() => {
+          const paragraphId = accepted?.paragraphIds[0]
+          if (paragraphId) goToParagraph(paragraphId)
+        }}
         notNow={notNow}
         saveFailing={saveFailing}
         logFailing={sessionNow.logFailing}
@@ -870,6 +1053,7 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         undoButtonRef={undoButtonRef}
         onUndoEnd={undoEnd}
         chat={chat}
+        chatPrefill={chatPrefill}
         onAsk={askChat}
         onRetryChat={() => lastChat.current && writeChat(lastChat.current)}
         onClearChat={clearChat}
@@ -880,6 +1064,8 @@ function Reader({ opened, onCantShow }: ReaderProps) {
         <CameraDialog
           initialStep={cameraDialogStep}
           fromStart={cameraDialogFromStart}
+          initialCalibrate={cameraDialogCalibrate}
+          dropMessage={dropMessage}
           camera={sessionNow.camera}
           gaze={sessionNow.gaze}
           onChoose={chooseCamera}
@@ -887,12 +1073,16 @@ function Reader({ opened, onCantShow }: ReaderProps) {
           onCameraOff={() => session.setCameraOn(false)}
           onClose={() => {
             // Check camera goes once the camera is off, and the dialog would hand focus back to it.
-            if (openedFromCheck.current && sessionNow.camera !== 'on') cameraToggleRef.current?.focus()
+            if (cameraDialogFromPill.current) studyingPillRef.current?.focus()
+            else if (openedFromCheck.current && sessionNow.camera !== 'on') cameraToggleRef.current?.focus()
             openedFromCheck.current = false
+            cameraDialogFromPill.current = false
+            setCameraDialogCalibrate(false)
             setCameraDialogStep(null)
           }}
         />
       )}
+      <DropGuardMessage message={cameraDialogStep === null ? dropMessage : ''} />
       {import.meta.env.DEV && <GazeDebugOverlay />}
     </div>
   )

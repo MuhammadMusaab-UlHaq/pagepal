@@ -11,6 +11,7 @@ import {
 import { ZOOM_MAX, ZOOM_MIN } from '../limits.ts'
 import type { PdfControls, ZoomState } from '../pdf/pdfViewer.ts'
 import { OffButton } from './OffButton.tsx'
+import { ReaderPrefsPopover } from './ReaderPrefsPopover.tsx'
 
 interface ControlBarProps {
   view: 'pdf' | 'text'
@@ -59,6 +60,8 @@ export function ControlBar({
   const [pageDraft, setPageDraft] = useState<string | null>(null) // what's typed in the page box, until it's used
   const [pageCountNotice, setPageCountNotice] = useState('') // read out after a page number the PDF doesn't have
   const backButtonRef = useRef<HTMLButtonElement>(null)
+  const readerPrefsButtonRef = useRef<HTMLButtonElement>(null)
+  const [readerPrefsOpen, setReaderPrefsOpen] = useState(false)
 
   const atFirstPage = !controls || pageNumber <= 1
   const atLastPage = !controls || pageNumber >= pageCount
@@ -96,13 +99,25 @@ export function ControlBar({
 
   return (
     <div className="control-bar" role="group" aria-label="Reading controls" data-view={view}>
-      <div className="control-group">
+      <div className="control-group view-controls">
         <div className="view-switch" role="group" aria-label="View">
-          <button type="button" aria-pressed={view === 'pdf'} onClick={() => view === 'text' && onToggleView()}>
+          <button
+            type="button"
+            aria-pressed={view === 'pdf'}
+            aria-keyshortcuts={hasText ? 'T' : undefined}
+            title={hasText ? 'PDF view (T)' : 'PDF view'}
+            onClick={() => view === 'text' && onToggleView()}
+          >
             PDF
           </button>
           {hasText ? (
-            <button type="button" aria-pressed={view === 'text'} onClick={() => view === 'pdf' && onToggleView()}>
+            <button
+              type="button"
+              aria-pressed={view === 'text'}
+              aria-keyshortcuts="T"
+              title="Text view (T)"
+              onClick={() => view === 'pdf' && onToggleView()}
+            >
               Text
             </button>
           ) : (
@@ -115,6 +130,26 @@ export function ControlBar({
             </OffButton>
           )}
         </div>
+        <div className="reader-prefs-slot">
+          <button
+            ref={readerPrefsButtonRef}
+            type="button"
+            aria-label="Reading preferences"
+            aria-expanded={readerPrefsOpen}
+            aria-hidden={view === 'pdf' ? 'true' : undefined}
+            tabIndex={view === 'pdf' ? -1 : 0}
+            onClick={() => setReaderPrefsOpen((open) => !open)}
+          >
+            Aa
+          </button>
+          <ReaderPrefsPopover
+            open={view === 'text' && readerPrefsOpen}
+            onClose={() => setReaderPrefsOpen(false)}
+            triggerRef={readerPrefsButtonRef}
+          />
+        </div>
+      </div>
+      <div className="control-group navigate-controls" role="group" aria-label="Navigate">
         <button
           ref={outlineButtonRef}
           type="button"
@@ -132,8 +167,8 @@ export function ControlBar({
             className="pdf-only"
             aria-expanded={findOpen}
             aria-disabled={!controls || undefined}
-            aria-keyshortcuts="Control+F"
-            title="Search (Ctrl+F)"
+            aria-keyshortcuts="Control+F /"
+            title="Search (Ctrl+F or /)"
             onClick={() => controls && onToggleFind()}
           >
             Search
@@ -169,12 +204,13 @@ export function ControlBar({
         )}
       </div>
 
-      <div className="control-group pdf-only">
+      <div className="control-group page-zoom-controls pdf-only" role="group" aria-label="Page & Zoom">
         <button
           type="button"
           className="icon-button"
           aria-label="Previous page"
-          title="Previous page"
+          title="Previous page ([)"
+          aria-keyshortcuts="["
           aria-disabled={atFirstPage || undefined}
           onClick={() => !atFirstPage && controls?.turnPage(pageNumber - 1)}
         >
@@ -204,19 +240,18 @@ export function ControlBar({
           type="button"
           className="icon-button"
           aria-label="Next page"
-          title="Next page"
+          title="Next page (])"
+          aria-keyshortcuts="]"
           aria-disabled={atLastPage || undefined}
           onClick={() => !atLastPage && controls?.turnPage(pageNumber + 1)}
         >
           <NextIcon />
         </button>
-      </div>
       {/* Heard, not seen, so the bar never changes size */}
       <span className="visually-hidden" role="status">
         {pageCountNotice}
       </span>
 
-      <div className="control-group pdf-only">
         <button
           type="button"
           className="icon-button"
