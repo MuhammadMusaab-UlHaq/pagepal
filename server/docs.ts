@@ -26,6 +26,8 @@ interface DocRow {
   section_count: number
   paragraph_count: number
   has_thumbnail: number
+  saved_at: number | null
+  position: string | null
 }
 
 interface DocWithPositionRow {
@@ -59,15 +61,17 @@ export function docsRouter(db: DatabaseSync): Router {
       res.status(400).json({ error: 'invalidDoc' })
       return
     }
-    const summary: DocSummary = {
+    const summary = toSummary({
       id: randomUUID(),
       name: upload.name,
-      addedAt: Date.now(),
-      pageCount: upload.pageCount,
-      sectionCount: upload.sections.length,
-      paragraphCount: upload.sections.reduce((count, section) => count + section.paragraphs.length, 0),
-      hasThumbnail: upload.thumbnail !== null,
-    }
+      added_at: Date.now(),
+      page_count: upload.pageCount,
+      section_count: upload.sections.length,
+      paragraph_count: upload.sections.reduce((count, section) => count + section.paragraphs.length, 0),
+      has_thumbnail: upload.thumbnail !== null ? 1 : 0,
+      saved_at: null,
+      position: null,
+    })
     db.prepare(
       `INSERT INTO docs (id, user_id, name, added_at, page_count, section_count, paragraph_count, sections, thumbnail, pdf)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -91,8 +95,11 @@ export function docsRouter(db: DatabaseSync): Router {
   router.get('/', (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT id, name, added_at, page_count, section_count, paragraph_count, thumbnail IS NOT NULL AS has_thumbnail
-         FROM docs WHERE user_id = ? ORDER BY added_at DESC, rowid DESC`,
+        `SELECT docs.id, docs.name, docs.added_at, docs.page_count, docs.section_count, docs.paragraph_count,
+                docs.thumbnail IS NOT NULL AS has_thumbnail, positions.saved_at, positions.position
+         FROM docs LEFT JOIN positions ON positions.doc_id = docs.id
+         WHERE docs.user_id = ?
+         ORDER BY docs.added_at DESC, docs.rowid DESC`,
       )
       .all(currentUser(res).id) as unknown as DocRow[]
     res.json({ docs: rows.map(toSummary) })
@@ -114,7 +121,17 @@ export function docsRouter(db: DatabaseSync): Router {
       pageCount: row.page_count,
       sections: JSON.parse(row.sections),
     }
-    const position: ReadingPosition | null = row.position === null ? null : JSON.parse(row.position)
+    let position: ReadingPosition | null = null
+    if (row.position !== null) {
+      try {
+        position = JSON.parse(row.position) as ReadingPosition
+      } catch {
+        position = null
+      }
+    }
+    if (row.position !== null) {
+      db.prepare('UPDATE positions SET saved_at = ? WHERE doc_id = ?').run(Date.now(), req.params.id)
+    }
     res.json({ doc, position })
   })
 
@@ -164,6 +181,21 @@ function notFound(res: Response): void {
 }
 
 function toSummary(row: DocRow): DocSummary {
+  let currentPage: number | null = null
+  if (row.position !== null) {
+    try {
+      const position = JSON.parse(row.position) as unknown
+      if (isRecord(position)) {
+        if (position.view === 'pdf' && isRecord(position.location) && isPageNumber(position.location.pageNumber, row.page_count)) {
+          currentPage = position.location.pageNumber
+        } else if (position.view === 'text' && position.page !== undefined) {
+          if (isPageNumber(position.page, row.page_count)) currentPage = position.page
+        }
+      }
+    } catch {
+      currentPage = null
+    }
+  }
   return {
     id: row.id,
     name: row.name,
@@ -172,6 +204,8 @@ function toSummary(row: DocRow): DocSummary {
     sectionCount: row.section_count,
     paragraphCount: row.paragraph_count,
     hasThumbnail: row.has_thumbnail === 1,
+    lastReadAt: row.saved_at,
+    currentPage,
   }
 }
 
@@ -232,7 +266,12 @@ function isBox(value: unknown, pageCount: number): value is Box {
 function isReadingPosition(value: unknown, pageCount: number): value is ReadingPosition {
   if (!isRecord(value)) return false
   if (value.view === 'text') {
-    return typeof value.paragraphId === 'string' && PARAGRAPH_ID_PATTERN.test(value.paragraphId) && isZoom(value.zoom)
+    return (
+      typeof value.paragraphId === 'string' &&
+      PARAGRAPH_ID_PATTERN.test(value.paragraphId) &&
+      isZoom(value.zoom) &&
+      (value.page === undefined || isPageNumber(value.page, pageCount))
+    )
   }
   if (value.view !== 'pdf' || !isRecord(value.location)) return false
   const { pageNumber, left, top, zoom } = value.location

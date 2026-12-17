@@ -1,4 +1,5 @@
 // Calls to the PagePal server on this laptop. Every failure is thrown as an ApiError.
+import { setApiReachability } from './apiReachability.ts'
 import type {
   DocSummary,
   EpochMs,
@@ -72,8 +73,10 @@ async function call(
       signal,
     })
   } catch {
+    if (!signal?.aborted) setApiReachability('unreachable')
     throw new ApiError(0, 'unreachable')
   }
+  setApiReachability('reachable')
   if (response.ok) return response
   const error = new ApiError(response.status, await errorCode(response))
   if (response.status === 401 && reportsSignOut) {

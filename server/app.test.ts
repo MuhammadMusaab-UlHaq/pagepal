@@ -42,12 +42,14 @@ const APP_PAGE = '<!doctype html><title>PagePal</title>'
 
 let server: http.Server
 let baseUrl = ''
+let db: ReturnType<typeof openDatabase>
 
 beforeAll(async () => {
   const frontend: RequestHandler = (_req, res) => {
     res.type('html').send(APP_PAGE)
   }
-  server = http.createServer(createApp(openDatabase(':memory:'), frontend))
+  db = openDatabase(':memory:')
+  server = http.createServer(createApp(db, frontend))
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
@@ -172,6 +174,45 @@ describe('accounts', { timeout: 30_000 }, () => {
 })
 
 describe('docs', { timeout: 30_000 }, () => {
+  it('reports reading progress and Option A text-page fallbacks', async () => {
+    const cookie = await signUp('progress1')
+    const doc = await addDoc(cookie)
+
+    let list = (await (await api('GET', '/api/docs', { cookie })).json()) as { docs: DocSummary[] }
+    expect(list.docs[0]).toMatchObject({ lastReadAt: null, currentPage: null })
+
+    const savedBefore = Date.now()
+    expect((await api('PUT', `/api/docs/${doc.id}/position`, {
+      cookie,
+      body: { view: 'pdf', location: { pageNumber: 2, left: 0, top: 792, zoom: 'page-width' } },
+    })).status).toBe(204)
+    list = (await (await api('GET', '/api/docs', { cookie })).json()) as { docs: DocSummary[] }
+    expect(list.docs[0].lastReadAt).toEqual(expect.any(Number))
+    expect(list.docs[0].lastReadAt).toBeGreaterThanOrEqual(savedBefore)
+    expect(list.docs[0].currentPage).toBe(2)
+
+    await expectError(await api('PUT', `/api/docs/${doc.id}/position`, {
+      cookie,
+      body: { view: 'text', paragraphId: 'p3', zoom: 1, page: 0 },
+    }), 400, 'invalidPosition')
+    await expectError(await api('PUT', `/api/docs/${doc.id}/position`, {
+      cookie,
+      body: { view: 'text', paragraphId: 'p3', zoom: 1, page: 1.5 },
+    }), 400, 'invalidPosition')
+
+    expect((await api('PUT', `/api/docs/${doc.id}/position`, {
+      cookie,
+      body: { view: 'text', paragraphId: 'p3', zoom: 1 },
+    })).status).toBe(204)
+    list = (await (await api('GET', '/api/docs', { cookie })).json()) as { docs: DocSummary[] }
+    expect(list.docs[0].currentPage).toBeNull()
+
+    db.prepare('DELETE FROM positions WHERE doc_id = ?').run(doc.id)
+    db.prepare('INSERT INTO positions (doc_id, position, saved_at) VALUES (?, ?, ?)').run(doc.id, '{bad-json', Date.now())
+    list = (await (await api('GET', '/api/docs', { cookie })).json()) as { docs: DocSummary[] }
+    expect(list.docs[0].currentPage).toBeNull()
+  })
+
   it('adds, lists, opens, remembers the place in, and removes a doc', async () => {
     const cookie = await signUp('reader1')
     const added = await addDoc(cookie)
@@ -183,6 +224,8 @@ describe('docs', { timeout: 30_000 }, () => {
       sectionCount: 2,
       paragraphCount: 3,
       hasThumbnail: true,
+      lastReadAt: null,
+      currentPage: null,
     })
     const second = await addDoc(cookie, newDoc({ name: 'Second', thumbnail: null }))
     expect(second.hasThumbnail).toBe(false)
@@ -294,6 +337,8 @@ describe('docs', { timeout: 30_000 }, () => {
       { view: 'text', paragraphId: 'p12345678', zoom: 1 },
       { view: 'text', paragraphId: 'p1', zoom: 5 },
       { view: 'text', paragraphId: 'p1' },
+      { view: 'text', paragraphId: 'p1', zoom: 1, page: 3 },
+      { view: 'text', paragraphId: 'p1', zoom: 1, page: 1.5 },
       { view: 'scroll', paragraphId: 'p1', zoom: 1 },
     ]
     for (const body of invalid) {

@@ -47,6 +47,8 @@ export interface DocSummary {
   sectionCount: number
   paragraphCount: number
   hasThumbnail: boolean
+  lastReadAt: EpochMs | null
+  currentPage: number | null
 }
 
 /** What the browser sends when a PDF is added. */
@@ -71,7 +73,7 @@ export interface PdfLocation {
 /** Where the student stopped in a doc. */
 export type ReadingPosition =
   | { view: 'pdf'; location: PdfLocation }
-  | { view: 'text'; paragraphId: string; zoom: Zoom } // zoom: the PDF view's, for switching back after reopening
+  | { view: 'text'; paragraphId: string; zoom: Zoom; page?: number } // page is optional for older saved text positions
 
 /** Sensors → context layer. Sent when the value changes, except 'activity'. */
 export type Signal =
