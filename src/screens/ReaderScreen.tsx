@@ -255,7 +255,8 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   const [saveFailing, setSaveFailing] = useState(false)
   const [startFailing, setStartFailing] = useState(false)
   const [summaryFailing, setSummaryFailing] = useState(false)
-  const [buddyCollapsed, setBuddyCollapsed] = useState(() => window.matchMedia('(max-width: 1000px)').matches)
+  const [focusBuddyHidden, setFocusBuddyHidden] = useState(true)
+  const [normalBuddyHidden, setNormalBuddyHidden] = useState(() => window.matchMedia('(max-width: 1000px)').matches)
   const [cameraDialogStep, setCameraDialogStep] = useState<CameraDialogStep | null>(null)
   const [cameraDialogFromStart, setCameraDialogFromStart] = useState(false)
   const [cameraDialogCalibrate, setCameraDialogCalibrate] = useState(false)
@@ -295,12 +296,14 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
   const outlineButtonRef = useRef<HTMLButtonElement>(null)
   const searchButtonRef = useRef<HTMLButtonElement>(null)
   const focusMode = useFocusMode()
+  const buddyCollapsed = focusMode ? focusBuddyHidden : normalBuddyHidden
+  const setBuddyCollapsed = focusMode ? setFocusBuddyHidden : setNormalBuddyHidden
 
   useLayoutEffect(() => () => resetFocusMode(), [])
 
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1000px)')
-    const onChange = (event: MediaQueryListEvent) => setBuddyCollapsed(event.matches)
+    const onChange = (event: MediaQueryListEvent) => setNormalBuddyHidden(event.matches)
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
   }, [])
@@ -604,6 +607,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
 
   function toggleFocusMode() {
     markJump()
+    if (!focusMode) setFocusBuddyHidden(true)
     setFocusMode(!focusMode)
   }
 
@@ -930,6 +934,16 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
           >
             {focusMode ? 'Exit focus' : 'Focus'}
           </button>
+          <SessionControls
+            status={sessionStatus}
+            hasText={hasText}
+            mainButtonRef={sessionButtonRef}
+            undoButtonRef={undoButtonRef}
+            onStart={pressStart}
+            onPause={session.pause}
+            onResume={() => session.resume(doc)}
+            onEnd={session.endSoftly}
+          />
         </div>
         <div
           className="reader-progress"
@@ -999,18 +1013,6 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
           onToggleFind={() => (findOpen ? closeFind() : openFind())}
           outlineButtonRef={outlineButtonRef}
           searchButtonRef={searchButtonRef}
-          sessionControls={
-            <SessionControls
-              status={sessionStatus}
-              hasText={hasText}
-              mainButtonRef={sessionButtonRef}
-              undoButtonRef={undoButtonRef}
-              onStart={pressStart}
-              onPause={session.pause}
-              onResume={() => session.resume(doc)}
-              onEnd={session.endSoftly}
-            />
-          }
         />
       </main>
       <BuddyPanel

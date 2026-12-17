@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import {
   BackIcon,
@@ -30,7 +30,6 @@ interface ControlBarProps {
   onToggleFind: () => void
   outlineButtonRef: RefObject<HTMLButtonElement | null>
   searchButtonRef: RefObject<HTMLButtonElement | null>
-  sessionControls: ReactNode // at the right end
 }
 
 /**
@@ -55,7 +54,6 @@ export function ControlBar({
   onToggleFind,
   outlineButtonRef,
   searchButtonRef,
-  sessionControls,
 }: ControlBarProps) {
   const [pageDraft, setPageDraft] = useState<string | null>(null) // what's typed in the page box, until it's used
   const [pageCountNotice, setPageCountNotice] = useState('') // read out after a page number the PDF doesn't have
@@ -285,7 +283,6 @@ export function ControlBar({
         </button>
       </div>
 
-      <div className="bar-end">{sessionControls}</div>
     </div>
   )
 }

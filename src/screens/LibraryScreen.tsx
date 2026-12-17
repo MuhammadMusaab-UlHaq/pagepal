@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react'
-import { accountSignal, addDoc, ApiError, getMe, listDocs, removeDoc, UNREACHABLE_MESSAGE } from '../api.ts'
+import { accountSignal, addDoc, ApiError, getMe, thumbnailUrl, listDocs, removeDoc, UNREACHABLE_MESSAGE } from '../api.ts'
 import { MAX_PDF_MB } from '../limits.ts'
 import { computeReadingProgress, filterAndSortDocs, formatRelativeTime } from '../library/libraryHelpers.ts'
 import { PdfReadError, readPdf, type ReadFailure } from '../pdf/readPdf.ts'
@@ -35,6 +35,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
   const [added, setAdded] = useState<DocSummary | null>(null)
   const [toRemove, setToRemove] = useState<DocSummary | null>(null)
   const [query, setQuery] = useState('')
+  const [grid, setGrid] = useState(true)
   const [sortBy, setSortBy] = useState<'lastRead' | 'title' | 'addedAt'>('lastRead')
   const [listStatus, setListStatus] = useState('')
   const [dropping, setDropping] = useState(false)
@@ -243,23 +244,25 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
         </section>
       ) : (
         <>
-          {hero && <ContinueReading doc={hero} now={now} />}
-          {docs.length >= 2 && (
-            <div className="library-tools">
-              <label>
-                <span className="visually-hidden">Filter by title</span>
-                <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Filter by title…" />
-              </label>
-              <label>
-                <span className="visually-hidden">Sort PDFs</span>
-                <select value={sortBy} onChange={(event) => changeSort(event.target.value as 'lastRead' | 'title' | 'addedAt')}>
-                  <option value="lastRead">Last read</option>
-                  <option value="title">Title</option>
-                  <option value="addedAt">Recently added</option>
-                </select>
-              </label>
+          {hero && !query && <ContinueReading doc={hero} now={now} />}
+          <div className="library-tools">
+            <label>
+              <span className="visually-hidden">Search by title</span>
+              <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Search by title…" />
+            </label>
+            <label>
+              <span className="visually-hidden">Sort PDFs</span>
+              <select value={sortBy} onChange={(event) => changeSort(event.target.value as 'lastRead' | 'title' | 'addedAt')}>
+                <option value="lastRead">Last read</option>
+                <option value="title">Title</option>
+                <option value="addedAt">Recently added</option>
+              </select>
+            </label>
+            <div className="view-switch" role="group" aria-label="Library view">
+              <button type="button" aria-pressed={grid} onClick={() => setGrid(true)}>Grid</button>
+              <button type="button" aria-pressed={!grid} onClick={() => setGrid(false)}>List</button>
             </div>
-          )}
+          </div>
           <p className="visually-hidden" role="status" aria-live="polite">{listStatus}</p>
           {displayed.length === 0 ? (
             <section className="empty-filter">
@@ -271,11 +274,19 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
               }}>Clear</button>
             </section>
           ) : (
-            <ul className="doc-list">
+            <ul className={grid ? 'doc-list shelf-grid' : 'doc-list'}>
               {displayed.map((doc) => (
                 <li key={doc.id} className="doc-list-item">
+                  {grid && (
+                    <div className="book-cover" aria-hidden="true">
+                      {doc.hasThumbnail ? <img loading="lazy" src={thumbnailUrl(doc.id)} alt="" /> : 'PDF'}
+                    </div>
+                  )}
                   <div className="doc-copy">
-                    <h2>{doc.name}</h2>
+                    <h2 title={doc.name}>{doc.name}</h2>
+                    {grid && doc.currentPage !== null && doc.pageCount > 0 && (
+                      <progress value={doc.currentPage} max={doc.pageCount} aria-label="Reading progress" />
+                    )}
                     <p>
                       {doc.lastReadAt === null
                         ? 'Not started yet'
@@ -292,6 +303,13 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
                   </div>
                 </li>
               ))}
+              {grid && !query && (
+                <li>
+                  <button type="button" className="add-cover" aria-disabled={adding || undefined} onClick={chooseFile}>
+                    <span aria-hidden="true">+</span>Add a PDF
+                  </button>
+                </li>
+              )}
             </ul>
           )}
         </>
