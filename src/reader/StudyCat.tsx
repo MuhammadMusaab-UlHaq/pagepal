@@ -17,26 +17,33 @@ export function StudyCat({ status, help }: StudyCatProps) {
 
   return (
     <svg className="study-cat" data-pose={pose} viewBox="0 0 320 204" aria-hidden="true"
-      fill="none" stroke="#513648" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+      fill="none" stroke="#47445a" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
       <defs>
-        <linearGradient id="cat-fur" x2="0" y2="1">
-          <stop stopColor="#fffef7" />
-          <stop offset=".72" stopColor="#fff6e6" />
-          <stop offset="1" stopColor="#f4cbb9" />
-        </linearGradient>
-        <linearGradient id="cat-ginger" x2=".3" y2="1">
-          <stop stopColor="#ffd597" /><stop offset="1" stopColor="#f39a64" />
+        <radialGradient id="cat-fur" cx=".45" cy=".32" r=".72">
+          <stop stopColor="#fffef9" /><stop offset=".58" stopColor="#f9f8f5" />
+          <stop offset=".84" stopColor="#e1e1ea" /><stop offset="1" stopColor="#bbbcca" />
+        </radialGradient>
+        <linearGradient id="cat-ear" x2=".35" y2="1">
+          <stop stopColor="#c27983" /><stop offset=".5" stopColor="#f6b4ba" /><stop offset="1" stopColor="#fff2e9" />
         </linearGradient>
         <linearGradient id="cat-eye" x2="0" y2="1">
-          <stop stopColor="#241e38" /><stop offset=".58" stopColor="#563148" />
-          <stop offset="1" stopColor="#f6a05d" />
+          <stop stopColor="#191e30" /><stop offset=".48" stopColor="#4a6269" />
+          <stop offset=".86" stopColor="#a3b9b2" /><stop offset="1" stopColor="#e4d9ad" />
         </linearGradient>
-        <radialGradient id="cat-blush">
-          <stop stopColor="#ff8496" stopOpacity=".85" /><stop offset="1" stopColor="#ff98a1" stopOpacity="0" />
+        <radialGradient id="cat-bell" cx=".34" cy=".26" r=".76">
+          <stop stopColor="#fff7fb" /><stop offset=".22" stopColor="#ff9cc9" />
+          <stop offset=".62" stopColor="#dd4985" /><stop offset=".91" stopColor="#862e5a" /><stop offset="1" stopColor="#ed82a8" />
         </radialGradient>
+        <linearGradient id="cat-collar">
+          <stop stopColor="#0c1c3d" /><stop offset=".45" stopColor="#284e8a" /><stop offset="1" stopColor="#101f46" />
+        </linearGradient>
+        <g id="cat-print" fill="#b5d2e9" stroke="none">
+          <path d="M-4 2Q0-5 4 2Q6 6 0 5Q-6 6-4 2" />
+          <circle cx="-5" cy="-2" r="1.5" /><circle cx="5" cy="-2" r="1.5" />
+          <circle cx="-2" cy="-4.5" r="1.5" /><circle cx="2" cy="-4.5" r="1.5" />
+        </g>
         <path id="cat-star" d="M0-10Q1-1 8 0Q1 1 0 10Q-1 1-8 0Q-1-1 0-10" />
-        <path id="cat-face" d="M77 93Q75 66 101 45Q116 32 144 30L138 24Q151 23 159 28Q162 21 175 19L171 28Q193 24 199 32L190 34Q239 44 243 91L250 86Q252 99 246 106L254 104Q253 117 241 124L249 125Q235 142 210 146Q163 161 111 147Q82 143 71 126L80 125Q67 118 66 105L75 107Q68 100 71 87Z" />
-        <clipPath id="cat-mask"><use href="#cat-face" /></clipPath>
+        <path id="cat-face" d="M75 91Q79 55 110 38L104 36L122 32L117 28L145 29L141 25L156 28L164 22L163 27L180 24L177 28L199 29L195 32Q233 40 245 92L249 87L248 103L254 100L248 115L254 114Q243 132 224 137L230 138L205 145L208 148Q187 146 169 154L160 152L151 155L129 149L115 149L119 145L91 139L97 137Q78 133 66 114L73 116L66 101L72 103L71 87Z" />
       </defs>
 
       <ellipse cx="160" cy="186" rx="129" ry="13" fill="#483451" opacity=".2" stroke="none" />
@@ -45,68 +52,66 @@ export function StudyCat({ status, help }: StudyCatProps) {
         <circle cx="57" cy="61" r="2.5" /><circle cx="263" cy="119" r="2" />
       </g>
       <g className="cat-tail">
-        <path fill="url(#cat-ginger)" d="M216 183Q263 175 271 144C281 110 308 131 296 155Q284 188 231 190Z" />
-        <path stroke="#b4624b" strokeWidth="6" d="m272 151 10 4m-21 10 8 6" />
-        <path fill="#fff6e9" d="M271 144C281 110 308 131 296 155L290 148L285 151L282 145L276 148Z" />
+        <path fill="url(#cat-fur)" d="M212 180Q247 177 262 146L263 151C268 119 304 112 302 141L305 136Q306 151 294 159L299 158Q284 185 254 185L259 187L220 191Z" />
+        <path fill="#fff" stroke="none" d="M269 147Q279 119 297 132Q286 130 283 139L291 136L277 147L279 141Z" />
       </g>
-      <path fill="url(#cat-fur)" d="M83 177Q89 131 138 123H181Q228 130 237 177Z" />
+      <path fill="url(#cat-fur)" d="M89 169Q87 147 103 133L98 134L112 111H208L222 134L217 133Q233 147 231 169Z" />
+      <path fill="url(#cat-collar)" stroke="#14233d" d="M109 113Q159 127 210 112L207 134Q156 149 113 135Z" />
+      {[123, 142, 179, 198].map(x => (
+        <use key={x} href="#cat-print" transform={`translate(${x} ${x < 130 || x > 190 ? 129 : 132}) rotate(${x < 160 ? 18 : -18})`} />
+      ))}
 
-      <g className="cat-head">
-        {[false, true].map(right => (
-          <g key={String(right)} transform={right ? 'translate(320 0) scale(-1 1)' : undefined}>
-            <g className="cat-ear">
-              <path fill={right ? '#806077' : 'url(#cat-ginger)'} d="M77 85C69 66 69 9 81 7Q98 3 132 38L116 73Z" />
-              <path fill="#ffafad" stroke="#ac5b65" strokeWidth="2" d="M84 66Q77 39 84 20Q97 24 115 44Z" />
-              <path fill="#fff2e0" stroke="none" d="M83 70L80 46L89 53L88 39L105 54Z" />
-              <path stroke="#fff6e6" strokeWidth="3" opacity=".8" d="M78 30Q78 19 82 13" />
-            </g>
-          </g>
-        ))}
-        <use href="#cat-face" fill="url(#cat-fur)" stroke="none" />
-        <g clipPath="url(#cat-mask)" stroke="none">
-          <path fill="url(#cat-ginger)" d="M63 28L162 16Q159 68 120 72Q91 73 74 97Z" />
-          <path fill="#d77a51" d="M121 30Q113 50 127 54L137 27ZM142 28Q134 42 141 46L153 25Z" />
-          <path fill="#806077" d="M181 23Q176 53 207 64Q229 73 249 99L243 35Z" />
-          <path fill="#5b415b" d="M200 28Q211 38 207 51L190 28ZM216 34Q227 46 221 57L208 35Z" />
-          <path fill="#fffdf3" d="M99 134Q124 129 131 109Q148 92 160 97Q190 97 196 124L225 140Q164 161 99 134Z" />
-        </g>
-        <use href="#cat-face" />
-        {[false, true].map(right => (
-          <g key={String(right)} transform={right ? 'translate(320 0) scale(-1 1)' : undefined}>
-            <ellipse cx="104" cy="116" rx="25" ry="12" fill="url(#cat-blush)" stroke="none" />
-            <path stroke="#ee8190" strokeWidth="2" d="m98 114-2 4m8-4-2 4m8-4-2 4" />
-            <path strokeWidth="2.3" d="M86 111L59 107M85 119L62 125" />
-            {sleeping || happy ? (
-              <path strokeWidth="4.5" d={happy ? 'M106 98Q121 78 136 98' : 'M106 99Q119 112 136 99'} />
-            ) : (
-              <g className="cat-eye" transform={reading ? 'translate(0 13) scale(1 .91)' : undefined}>
-                <ellipse cx="122" cy="91" rx="17.5" ry="20" fill="url(#cat-eye)" />
-                <path strokeWidth="4" d="M101 78L107 82Q118 61 136 78" />
-                <ellipse className="cat-pupil" cx="124" cy="88" rx="11" ry="14" fill="#271d32" stroke="none" />
-                <g stroke="none" fill="white">
-                  <circle cx={right ? 129 : 115} cy="81" r="6.2" />
-                  <circle cx={right ? 113 : 131} cy="96" r="2.7" />
-                  <use href="#cat-star" transform="translate(119 103) scale(.38)" fill="#fff2bb" />
-                </g>
-                <path stroke="#ffd68a" strokeWidth="2" d="M113 104Q122 111 131 104" />
+      <g transform="translate(32 2) scale(.8 .81)">
+        <g className="cat-head">
+          {[false, true].map(right => (
+            <g key={String(right)} transform={right ? 'translate(320 0) scale(-1 1)' : undefined}>
+              <g className="cat-ear">
+                <path fill="url(#cat-fur)" d="M82 79C67 55 65 7 74 6Q93 3 132 39Z" />
+                <path fill="url(#cat-ear)" stroke="none" d="M86 68Q72 32 77 14Q96 18 119 44Z" />
+                <path fill="#fffdf9" stroke="none" d="M85 68L78 37L90 51L83 27L100 48L97 37L114 48Z" />
+                <path stroke="#fff5eb" strokeWidth="1.5" d="M94 53L77 28M95 51L92 25M98 52L81 22" />
               </g>
-            )}
-          </g>
-        ))}
-        <path fill="#f39996" strokeWidth="2" d="M154 106Q160 103 166 106Q165 110 160 111Q155 110 154 106Z" />
-        {(pose === 'talk' || happy) && (
-          <g className="cat-mouth" style={{ animationDuration: `${1.8 / speechRate}s` }}>
-            <path fill="#a0445d" d="M151 116Q153 136 160 135Q169 135 169 116Z" />
-            <path fill="#ff9caa" stroke="none" d="M155 127Q161 121 166 127Q161 140 155 127Z" />
-          </g>
-        )}
-        <path d="M147 114Q152 122 160 112Q168 122 173 114" />
-        <g transform="translate(216 54) rotate(19)">
-          <g className="cat-bow">
-            <path fill="#ff94ac" d="M0 0Q-23-20-19-3Q-24 17 0 5Q22 17 19 0Q22-18 0 0Z" />
-            <path stroke="#fff0e2" strokeWidth="2" d="M-15-5L-10-3M11-4L15-6" />
-            <path fill="#ffdb79" strokeWidth="2" d="M0-8L3-2L10-1L5 4L6 11L0 7L-6 11L-5 4L-10-1L-3-2Z" />
-          </g>
+            </g>
+          ))}
+          <use href="#cat-face" fill="url(#cat-fur)" />
+          <path fill="#fff" stroke="none" d="M101 58Q128 28 150 34L146 30L163 34L170 29L171 34L189 32Q171 37 159 51L162 44L144 57L148 45Z" />
+          {[false, true].map(right => (
+            <g key={String(right)} transform={right ? 'translate(320 0) scale(-1 1)' : undefined}>
+              <g stroke="none">
+                <path fill="#cbc8ce" opacity=".4" d="M96 86Q111 62 137 72L142 70L138 78Q117 70 96 86" />
+                <path fill="#fffdf8" d="M75 102L88 108L83 99Q106 119 132 105L142 123L112 131L117 135Q89 132 80 119L89 120Z" />
+                <ellipse cx="102" cy="111" rx="13" ry="5" fill="#ffb9b8" opacity=".45" />
+                <ellipse cx="143" cy="117" rx="21" ry="16" fill="url(#cat-fur)" />
+              </g>
+              <path stroke="#93909e" strokeWidth="1.2" d="M133 113Q86 99 39 108M132 118Q81 110 44 129M134 122Q95 121 63 143" />
+              <path stroke="#fff" strokeWidth="1.5" d="M133 112Q86 98 39 107M132 117Q81 109 44 128M134 121Q95 120 63 142" />
+              {sleeping || happy ? (
+                <path strokeWidth="4.5" d={happy ? 'M106 98Q121 78 136 98' : 'M106 99Q119 112 136 99'} />
+              ) : (
+                <g className="cat-eye" transform={reading ? 'translate(0 13) scale(1 .91)' : undefined}>
+                  <ellipse cx="122" cy="91" rx="18" ry="17" fill="url(#cat-eye)" />
+                  <path strokeWidth="4" d="M102 82Q119 65 137 82" />
+                  <ellipse className="cat-pupil" cx="124" cy="88" rx="9" ry="13" fill="#171924" stroke="none" />
+                  <g stroke="none" fill="white">
+                    <circle cx={right ? 129 : 115} cy="81" r="4.7" />
+                    <circle cx={right ? 113 : 131} cy="96" r="2" />
+                    <use href="#cat-star" transform="translate(119 103) scale(.38)" fill="#d2fbff" />
+                  </g>
+                  <path stroke="#d1e8de" strokeWidth="2" d="M113 104Q122 111 131 104" />
+                </g>
+              )}
+            </g>
+          ))}
+          <path fill="#e6798f" stroke="#90475d" strokeWidth="1.6" d="M150 104Q150 97 160 98Q170 97 170 104Q166 105 160 111Q154 105 150 104Z" />
+          <path stroke="#fff4e8" strokeWidth="2" d="M155 101L159 100" />
+          <path d="M160 110V114" />
+          {(pose === 'talk' || happy) && (
+            <g className="cat-mouth" style={{ animationDuration: `${1.8 / speechRate}s` }}>
+              <path fill="#a0445d" d="M151 116Q153 136 160 135Q169 135 169 116Z" />
+              <path fill="#ff9caa" stroke="none" d="M155 127Q161 121 166 127Q161 140 155 127Z" />
+            </g>
+          )}
+          <path d="M147 116Q153 120 160 113Q167 120 173 116" />
         </g>
       </g>
 
@@ -123,6 +128,16 @@ export function StudyCat({ status, help }: StudyCatProps) {
           <path strokeWidth="2" d="M94 159L93 153M105 160L104 154" />
         </g>
       ))}
+      <g transform="translate(160 135)">
+        <g className="cat-bell">
+          <circle cy="3" r="5" stroke="#747480" strokeWidth="3" />
+          <circle cy="3" r="5" stroke="#f7eddb" strokeWidth="1.2" />
+          <circle cy="16" r="10" fill="url(#cat-bell)" stroke="#803450" strokeWidth="1.5" />
+          <path d="M-10 15Q0 18 10 15" stroke="#8b325e" strokeWidth="1.5" />
+          <circle cy="21" r="1.8" fill="#56243e" stroke="none" />
+          <path d="M0 22V26" stroke="#56243e" strokeWidth="1.5" />
+        </g>
+      </g>
       <g className="cat-reaction" key={pose}>
         {sleeping ? (
           <path stroke="#91bbff" strokeWidth="4" d="M244 48H254L244 59H255M259 24H274L259 39H275" />

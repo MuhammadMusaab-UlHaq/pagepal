@@ -19,12 +19,12 @@
 .cat-head { transform-origin: 160px 142px; }
 .cat-tail { transform-origin: 229px 181px; }
 .cat-ear { transform-origin: 102px 62px; }
-.cat-bow { transform-origin: 0 0; }
+.cat-bell { transform-origin: 0 0; }
 .cat-mouth { transform-origin: 160px 115px; }
 .cat-reaction { transform-origin: 267px 57px; }
 
 .study-cat[data-pose="read"] .cat-head { translate: 0 8px; }
-.study-cat[data-pose="read"] .cat-pupil { translate: 0 7px; }
+.study-cat[data-pose="read"] .cat-pupil { translate: 0 6px; }
 .study-cat[data-pose="paused"] .cat-head { translate: 0 19px; }
 .study-cat[data-pose="paused"] .cat-ear { rotate: -9deg; }
 .study-cat[data-pose="quiz"] .cat-head { translate: 0 10px; rotate: -7deg; }
@@ -66,7 +66,7 @@
   .study-cat:is([data-pose="quiz"], [data-pose="explain"], [data-pose="recap"], [data-pose="ended"]) {
     .cat-head { animation: cat-perk 650ms ease-in-out; }
     .cat-ear { animation: cat-flick 540ms ease-in-out 120ms; }
-    .cat-bow { animation: cat-settle 600ms ease-out 175ms; }
+    .cat-bell { animation: cat-settle 850ms ease-out 135ms; }
     .cat-tail { animation: cat-swish 950ms ease-in-out 100ms; }
     .cat-reaction { animation: cat-pop 460ms ease-out 260ms backwards; }
   }
@@ -99,7 +99,7 @@
   76% { rotate: 3deg; }
 }
 
-/* Compress before lifting, then let the ears and ribbon catch up. */
+/* Compress before lifting, then let the ears and bell catch up. */
 @keyframes cat-perk {
   0%, 100% { transform: none; }
   23% { transform: translateY(4px) scale(1.025, .955); }
