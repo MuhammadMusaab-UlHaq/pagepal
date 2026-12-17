@@ -1,3 +1,4 @@
+import { OneEuroFilter2D } from './oneEuro.ts'
 import { PINCH_ENTER, PINCH_RELEASE, POSE_GAP_MS, type HandState } from './handIntent.ts'
 
 type Point = { x: number; y: number }
@@ -7,7 +8,7 @@ export type HandCommand =
 export interface Features {
   sign: Sign | null
   point: Point
-  pair?: { gap: number; released: boolean; pinched: boolean }
+  pair?: { gap: number; released: boolean; pinched: boolean; stillPinched?: boolean }
 }
 
 export function features(hands: Point[][], width: number, height: number): Features | null {
@@ -25,7 +26,8 @@ export function features(hands: Point[][], width: number, height: number): Featu
       pair: {
         gap: dist(p[8], hands[1][8]) / width,
         released: ratios.every((r) => r > PINCH_RELEASE),
-        pinched: ratios.every((r) => r < PINCH_ENTER),
+        pinched: ratios.every((r) => r <= PINCH_ENTER),
+        stillPinched: ratios.every((r) => r < PINCH_RELEASE),
       },
     }
   }
@@ -52,6 +54,7 @@ const RELEASE_MS = 200
 const ZOOM_STEP = 0.085
 
 export class HandCommands {
+  private readonly cursor = new OneEuroFilter2D({ minCutoff: 1.2, beta: 7, medianWindow: 1 })
   private sign: Sign | null = null
   private since = 0
   private locked = true
@@ -61,6 +64,11 @@ export class HandCommands {
   private armed = false
   private zoomAt = 0
   private neutralAt: number | null = null
+
+  get progress() {
+    if (!this.sign) return 0
+    return Math.min(1, (this.last - this.since) / (this.sign === 'hold' ? HOLD_MS : SIGN_MS))
+  }
 
   get needsRelease() {
     return this.locked
@@ -88,7 +96,7 @@ export class HandCommands {
         this.armed = true
         this.gap = null
       }
-      if (!this.armed || !f.pair.pinched) {
+      if (!this.armed || !(f.pair.pinched || (this.gap !== null && f.pair.stillPinched))) {
         this.gap = null
         return { kind: 'clear' }
       }
@@ -116,6 +124,7 @@ export class HandCommands {
       this.sign = sign
       this.since = at
       this.origin = f.point
+      this.cursor.reset()
     }
     if (
       sign === 'hold' &&
@@ -123,10 +132,12 @@ export class HandCommands {
       Math.hypot(f.point.x - this.origin.x, f.point.y - this.origin.y) > HOLD_DRIFT
     ) {
       this.locked = true
+      this.sign = null
       return { kind: 'clear' }
     }
-    if (at - this.since < (sign === 'hold' ? HOLD_MS : SIGN_MS)) return
+    const point = sign === 'point' ? this.cursor.filter(at, f.point.x, f.point.y) : f.point
+    if (this.progress < 1) return
     if (sign !== 'point') this.locked = true
-    return { kind: sign, point: f.point }
+    return { kind: sign, point }
   }
 }

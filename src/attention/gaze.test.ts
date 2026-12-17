@@ -5,6 +5,7 @@ import {
   CHECK_SPOTS,
   GazeTracker,
   gazeErrorPx,
+  gazeCorrection,
   isSingleColumn,
   locateParagraphInLayout,
   type ViewportLayout,
@@ -182,5 +183,24 @@ describe('locateParagraphInLayout', () => {
     expect(locateParagraphInLayout({ x: 700, y: 200 }, twoColLayout)).toBe('right0')
     // Far outside right column beyond multi-column horizontal margin
     expect(locateParagraphInLayout({ x: 940, y: 200 }, twoColLayout)).toBeNull()
+  })
+})
+
+describe('gaze bias correction', () => {
+  function checks(offsets: number[]) {
+    return offsets.map((offset, i) => ({
+      target: { x: i * 250, y: 200 },
+      predictions: [-2, 0, 2].map(jitter => ({ x: i * 250 + offset + jitter, y: 200 })),
+    }))
+  }
+
+  it('corrects consistent bias without letting one spot dominate', () => {
+    expect(gazeCorrection(checks([40, 42, 41]))).toEqual({ x: -41, y: 0 })
+    expect(gazeCorrection(checks([0, 0, 90]))).toEqual({ x: 0, y: 0 })
+    expect(gazeCorrection(checks([70, 72, -50]))).toEqual({ x: 0, y: 0 })
+  })
+  it('requires all check dots and caps the shift', () => {
+    expect(gazeCorrection(checks([40, 40]))).toEqual({ x: 0, y: 0 })
+    expect(gazeCorrection(checks([120, 120, 120])).x).toBe(-80)
   })
 })

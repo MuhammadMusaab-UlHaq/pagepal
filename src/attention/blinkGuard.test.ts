@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BlinkGuard } from './blinkGuard.ts'
+import { BlinkGuard, HeadMotionGuard } from './blinkGuard.ts'
 
 describe('BlinkGuard', () => {
   it('allows steady downward gaze and catches sharp blinks with post-blink holdover', () => {
@@ -19,4 +19,16 @@ describe('BlinkGuard', () => {
     expect(guard.check(353, { blinkScore: 0.35, headSteady: true })).toBe('blink')
     expect(guard.check(620, { blinkScore: 0.1, headSteady: false })).toBe('headMotion')
   })
+})
+
+it('waits for stable eye corners after motion and reacquisition', () => {
+  const guard = new HeadMotionGuard()
+  const steady = (at: number, x: number) => guard.steady(at, [x, 50], [x + 100, 50])
+  expect(steady(0, 30)).toBe(false)
+  expect(steady(200, 32)).toBe(true)
+  expect(steady(250, 55)).toBe(false)
+  expect(steady(350, 56)).toBe(false)
+  expect(steady(450, 54)).toBe(true)
+  guard.reset()
+  expect(steady(600, 54)).toBe(false)
 })

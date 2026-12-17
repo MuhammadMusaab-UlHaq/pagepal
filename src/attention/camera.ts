@@ -8,14 +8,15 @@ import type {
   WebcamETLight,
 } from '@realeye-io/webcam-eyetracker-light-open'
 import type { Signal } from '../types.ts'
-import { BlinkGuard } from './blinkGuard.ts'
-import { CHECK_SPOTS, GazeTracker, gazeErrorPx, type LocatedGaze, type Point } from './gaze.ts'
+import { BlinkGuard, HeadMotionGuard } from './blinkGuard.ts'
+import { CHECK_SPOTS, GazeTracker, gazeCorrection, gazeErrorPx, type LocatedGaze, type Point } from './gaze.ts'
 import { publishGazeDiag, type GazeSkipReason } from './gazeDiag.ts'
 import { HeadPoseTracker, type HeadPose, type Landmark } from './headPose.ts'
 import { OneEuroFilter2D } from './oneEuro.ts'
 import {
   GAZE_BLINK_MAX_SCORE,
   GAZE_CHECK_S,
+  GAZE_MIN_SAMPLES,
   GAZE_ONE_EURO_BETA,
   GAZE_ONE_EURO_BETA_Y,
   GAZE_ONE_EURO_MIN_CUTOFF_HZ,
@@ -70,6 +71,7 @@ let dot: {
   samples: CalibrationSample[]
   finish: (recorded: boolean) => void
 } | null = null
+let correction: Point = { x: 0, y: 0 }
 let measuring: Point[] | null = null
 let cancelMeasure: (() => void) | null = null
 let fitting = false
@@ -114,6 +116,7 @@ export function restartPoseBaseline(): void {
 
 export function forgetPose(): void {
   poseTracker?.forgetPose()
+  lastTarget = null
   gazeTracker?.reset()
   smoother.reset()
   blinkGuard.reset()
@@ -142,6 +145,7 @@ export function showCameraCheck(video: HTMLVideoElement, onChange: (state: Camer
 
 export function setGazeOn(on: boolean): void {
   gazeOn = on
+  lastTarget = null
   gazeTracker?.reset()
   smoother.reset()
   blinkGuard.reset()
@@ -151,6 +155,7 @@ export function resetGaze(): void {
   setGazeOn(false)
   dot?.finish(false)
   cancelMeasure?.()
+  correction = { x: 0, y: 0 }
   calibrationRun += 1
   calibrationSamples = []
   activeTracker?.reset()
@@ -223,12 +228,19 @@ export async function checkGazeAccuracy(
     if (runId !== calibrationRun || !stream) return null
     onDot(index)
     const target = { x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }
-    const predictions = await measureGaze(GAZE_CHECK_S * 1000)
+    let predictions = await measureGaze(GAZE_CHECK_S * 1000)
+    if (runId !== calibrationRun || !stream) return null
+    if (predictions.length < GAZE_MIN_SAMPLES) {
+      predictions = await measureGaze(GAZE_CHECK_S * 1000)
+      if (runId !== calibrationRun || !stream) return null
+    }
     onDotResult?.(index, gazeErrorPx([{ target, predictions }]))
     checks.push({ target, predictions })
   }
   if (runId !== calibrationRun || !stream) return null
+  // Keep the acceptance threshold and reported error independent of correction.
   const errorPx = gazeErrorPx(checks)
+  correction = gazeCorrection(checks)
   publishGazeDiag({ errorPx, sampleCount })
   return errorPx
 }
@@ -359,6 +371,7 @@ async function run(
     return
   }
 
+  const motion = new HeadMotionGuard()
   const headTracker = new HeadPoseTracker()
   const gaze = new GazeTracker()
   const listeners = new AbortController()
@@ -382,6 +395,16 @@ async function run(
     },
     { signal: listeners.signal },
   )
+
+  // The old paragraph can still win the vote after scrolling or resizing the page.
+  function clearReadingTarget() {
+    lastTarget = null
+    gaze.reset()
+  }
+  window.addEventListener('resize', clearReadingTarget, { signal: listeners.signal })
+  document.addEventListener('scroll', (event) => {
+    if (event.target instanceof Element && event.target.matches('.text-view, .pdf-pages')) clearReadingTarget()
+  }, { capture: true, passive: true, signal: listeners.signal })
 
   const tracks = media.getTracks()
   if (tracks.length === 0 || tracks.some((track) => track.readyState === 'ended')) fail()
@@ -433,20 +456,21 @@ async function run(
 
       let rawPx: Point | null = null
       let pred: Point | null = null
-      let skipReason: GazeSkipReason = detection ? 'ok' : 'noFace'
+      let skipReason: GazeSkipReason = 'noFace'
 
-      if (detection && allLandmarks && allLandmarks.length >= 478) {
+      if (detection && points && points.length >= 478) {
+        skipReason = 'ok'
         const blinkScore = Math.max(
           detection.blendshapes?.eyeBlinkLeft ?? 0,
           detection.blendshapes?.eyeBlinkRight ?? 0,
         )
-        const gate = blinkGuard.check(now, { blinkScore, headSteady: true })
+        const gate = blinkGuard.check(now, { blinkScore, headSteady: motion.steady(now, points[33]!, points[263]!) })
 
         if (gate !== 'ok') {
           smoother.clearWindow()
           skipReason = gate
         } else {
-          if (dot && now >= dot.nextAt) {
+          if (dot && document.hasFocus() && now >= dot.nextAt) {
             dot.samples.push({
               image: imageData,
               gazeX: dot.point.x,
@@ -471,16 +495,17 @@ async function run(
               const clampedY = Math.max(-0.1, Math.min(1.1, raw.y / vh))
               rawPx = { x: clampedX * vw, y: clampedY * vh }
               const smoothNorm = smoother.filter(now, clampedX, clampedY)
-              pred = { x: smoothNorm.x * vw, y: smoothNorm.y * vh }
+              pred = { x: smoothNorm.x * vw + correction.x, y: smoothNorm.y * vh + correction.y }
             }
           }
         }
       } else {
+        motion.reset()
         blinkGuard.reset()
         smoother.reset()
       }
 
-      if (pred) measuring?.push(pred)
+      if (pred && document.hasFocus()) measuring?.push(pred)
 
       const held = headTracker.frame(now, points)
       setCheckState({ pose: held ? held.pose : checkState.pose, baselineSet: headTracker.hasBaseline })
@@ -529,6 +554,7 @@ async function run(
   stopTracks(media)
   video.srcObject = null
   stream = null
+  correction = { x: 0, y: 0 }
   lastTarget = null
   holdingPoses = false
   dot?.finish(false)

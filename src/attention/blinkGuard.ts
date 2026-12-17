@@ -49,3 +49,26 @@ export class BlinkGuard {
     this.holdUntilMs = 0
   }
 }
+
+const HEAD_SETTLE_MS = 150
+const HEAD_SHIFT_EYE_SPANS = 0.08
+
+export class HeadMotionGuard {
+  private previous: { x: number; y: number; span: number } | null = null
+  private until = 0
+
+  steady(at: number, left: readonly number[], right: readonly number[]) {
+    // Outer eye corners move with the head, unlike the pupils during reading.
+    const x = (left[0]! + right[0]!) / 2,
+      y = (left[1]! + right[1]!) / 2
+    const span = Math.hypot(left[0]! - right[0]!, left[1]! - right[1]!)
+    const old = this.previous
+    this.previous = { x, y, span }
+    if (!old || Math.hypot(x - old.x, y - old.y, span - old.span) > old.span * HEAD_SHIFT_EYE_SPANS)
+      this.until = at + HEAD_SETTLE_MS
+    return span > 0 && at >= this.until
+  }
+  reset() {
+    this.previous = null
+  }
+}

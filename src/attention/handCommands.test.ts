@@ -33,3 +33,30 @@ it('requires two open hands before zoom and supports reversing direction', () =>
   expect(pair(0.4, 600)).toBeUndefined()
   expect(pair(0.4, 800)).toEqual({ kind: 'zoom', direction: -1 })
 })
+
+it('damps fingertip jitter and clears the filter for a new point', () => {
+  const commands = armed()
+  const aim = (at: number, x: number) => commands.frame({ sign: 'point', point: { x, y: 0.5 } }, 'ready', at)
+  for (let at = 400; at <= 800; at += 100) aim(at, 0.5)
+  const result = aim(900, 0.51)
+  if (result?.kind !== 'point') throw Error('Expected pointer')
+  expect(result.point.x).toBeGreaterThan(0.5)
+  expect(result.point.x).toBeLessThan(0.51)
+  commands.frame(neutral, 'ready', 1000)
+  for (let at = 1100; at < 1500; at += 100) aim(at, 0.9)
+  expect(aim(1500, 0.9)).toMatchObject({ point: { x: expect.closeTo(0.9, 8) } })
+})
+
+it('keeps the zoom anchor between pinch thresholds', () => {
+  const commands = new HandCommands()
+  const send = (at: number, gap: number, pinched: boolean, stillPinched: boolean) =>
+    commands.frame(
+      { ...neutral, pair: { gap, pinched, stillPinched, released: !stillPinched } },
+      'waiting',
+      at,
+    )
+  send(0, 0.3, false, false)
+  send(200, 0.3, true, true)
+  send(300, 0.35, false, true)
+  expect(send(400, 0.41, true, true)).toEqual({ kind: 'zoom', direction: 1 })
+})

@@ -205,3 +205,33 @@ export function gazeErrorPx(checks: { target: Point; predictions: Point[] }[]): 
   const middle = Math.floor(distances.length / 2)
   return distances.length % 2 === 1 ? distances[middle]! : (distances[middle - 1]! + distances[middle]!) / 2
 }
+
+const MAX_CORRECTION_PX = 80
+const MIN_IMPROVEMENT_PX = 8
+
+export function gazeCorrection(checks: { target: Point; predictions: Point[] }[]): Point {
+  const none = { x: 0, y: 0 }
+  if (checks.length < 3 || checks.some((c) => c.predictions.length < GAZE_MIN_SAMPLES)) return none
+  function median(values: number[]) {
+    values.sort((a, b) => a - b)
+    return (values[Math.floor((values.length - 1) / 2)]! + values[Math.floor(values.length / 2)]!) / 2
+  }
+  const offsets = checks.map(({ target, predictions }) => ({
+    x: target.x - median(predictions.map((p) => p.x)),
+    y: target.y - median(predictions.map((p) => p.y)),
+  }))
+  function estimate(points: Point[]) {
+    const x = median(points.map((p) => p.x)),
+      y = median(points.map((p) => p.y))
+    const scale = Math.min(1, MAX_CORRECTION_PX / Math.hypot(x, y))
+    return { x: x * scale, y: y * scale }
+  }
+  // Each spot must benefit from the other spots alone. A bad corner mustn't shift the whole page.
+  for (const [i, check] of checks.entries()) {
+    const delta = estimate(offsets.filter((_, j) => j !== i))
+    const corrected = check.predictions.map((p) => ({ x: p.x + delta.x, y: p.y + delta.y }))
+    const gain = gazeErrorPx([check])! - gazeErrorPx([{ target: check.target, predictions: corrected }])!
+    if (!Number.isFinite(gain) || gain < MIN_IMPROVEMENT_PX) return none
+  }
+  return estimate(offsets)
+}

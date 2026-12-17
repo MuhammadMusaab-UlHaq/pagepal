@@ -3,6 +3,14 @@ import type { Feedback } from '../attention/handTracking.ts'
 import type { HandCommand } from '../attention/handCommands.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 
+const poseNames: Record<string, string> = {
+  up: 'Thumbs up',
+  down: 'Thumbs down',
+  victory: 'V sign',
+  point: 'Point',
+  hold: 'Pinch',
+}
+
 const instructions = {
   'Drag up': 'Pinch thumb and index finger, then pull upward. Release to stop.',
   'Drag down': 'Pinch, then pull downward. The sample follows your hand.',
@@ -108,12 +116,22 @@ export function HandPractice({
         <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />
         <div className="practice-stats">
           <b role="status">{label}</b>
-          <span>{sample ? sample.count + ' detected · ' + sample.pose : 'Waiting for camera'}</span>
+          <span>
+            {sample
+              ? sample.count + ' detected · ' + (poseNames[sample.pose] ?? sample.pose)
+              : 'Waiting for camera'}
+          </span>
           <span title="Thumb–index gap divided by palm width · Frame delay · Measured / target rate">
             Pinch {sample?.pinch?.toFixed(2) ?? '–'} ·{' '}
             {sample ? sample.delay + ' ms · ' + (sample.actualHz ?? '–') + '/' + sample.rate + ' Hz' : '–'}
           </span>
         </div>
+        <progress
+          className="practice-hold"
+          aria-label="Gesture hold progress"
+          value={sample?.progress ?? 0}
+          max={1}
+        />
         {import.meta.env.DEV && <div id="hand-debug-slot" />}
         <div className="practice-stage">
           <div className="hand-sample" ref={strip} tabIndex={0} aria-label="Practice scrolling">

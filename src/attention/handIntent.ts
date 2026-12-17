@@ -56,6 +56,11 @@ export class HandIntent {
     this.last = this.lastSeen = -Infinity
   }
 
+  finishHold() {
+    // A confirmed hold consumes the pinch until the fingers separate.
+    if (this.state === 'pinch') this.reset()
+  }
+
   frame(hand: Hand | null, at: number): HandAction | undefined {
     if (at <= this.last) return
     // Bridge a single missed detection only while idle. Never continue a drag across a gap.

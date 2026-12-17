@@ -29,6 +29,7 @@ type CheckStage = 'preview' | 'dots' | 'ready' | 'accuracy' | 'result'
 
 // Match RealEye's demo: wait 200 ms after the click/press so the gaze is settled squarely on the dot.
 const DOT_CAPTURE_DELAY_MS = 200
+const AUTO_SETTLE_MS = 850
 
 const DRIFT_WAIT = formatDuration(SIGNAL_PERSIST_S * 1000)
 const RECAP_WAIT = formatDuration(RECAP_AFTER_AWAY_S * 1000)
@@ -80,6 +81,7 @@ export function CameraDialog({
   const [checkState, setCheckState] = useState<CameraCheckState>({ pose: null, baselineSet: false })
   const [stage, setStage] = useState<CheckStage>('preview')
   const [dotIndex, setDotIndex] = useState(0) // in CALIBRATION_SPOTS, or in CHECK_SPOTS for the accuracy check
+  const [automatic, setAutomatic] = useState(false)
   const [recording, setRecording] = useState(false)
   const [lostFace, setLostFace] = useState(false)
   const [errorPx, setErrorPx] = useState<number | null>(null)
@@ -184,6 +186,7 @@ export function CameraDialog({
     if (!canCalibrate) return
     calibration.current += 1
     session.startCalibration()
+    setAutomatic(false)
     setDotIndex(0)
     setLostFace(false)
     setDotErrors([])
@@ -221,10 +224,26 @@ export function CameraDialog({
       (await recordDot({ x: spot.x * window.innerWidth, y: spot.y * window.innerHeight }))
     if (run !== calibration.current) return
     setRecording(false)
-    if (!recorded) setLostFace(true)
-    else if (dotIndex + 1 < CALIBRATION_SPOTS.length) setDotIndex(dotIndex + 1)
+    if (!recorded) {
+      setAutomatic(false)
+      setLostFace(true)
+    } else if (dotIndex + 1 < CALIBRATION_SPOTS.length) setDotIndex(dotIndex + 1)
     else setStage('ready')
   }
+
+  useEffect(() => {
+    if (stage !== 'dots' || !automatic || !canCalibrate) return
+    const pause = () => setAutomatic(false)
+    const timer = recording ? undefined : window.setTimeout(() => {
+      if (document.hasFocus()) dotRef.current?.click()
+      else pause()
+    }, AUTO_SETTLE_MS)
+    window.addEventListener('blur', pause)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('blur', pause)
+    }
+  }, [stage, automatic, recording, canCalibrate, dotIndex])
 
   async function startCheck() {
     const run = calibration.current
@@ -326,9 +345,17 @@ export function CameraDialog({
                 />
                 <p id="camera-dialog-description" role="status">
                   {lostFace
-                    ? "PagePal couldn't see your face for a moment. Keep your face in view and click the dot again. If it keeps happening, stop and check the camera picture."
-                    : `Look directly at the highlighted dot and click it (or press Space). Dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}.`}
+                    ? 'Hold your head still with both eyes in view. Try this dot again.'
+                    : automatic
+                      ? `Follow the bright dot with your eyes. ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}.`
+                      : `Look at dot ${dotIndex + 1} of ${CALIBRATION_SPOTS.length}. Click it, press Space or follow automatically.`}
                 </p>
+                <button type="button" aria-pressed={automatic} onClick={() => {
+                  setLostFace(false)
+                  setAutomatic(!automatic)
+                }}>
+                  {automatic ? 'Pause auto' : 'Follow automatically'}
+                </button>
                 {stopButton}
               </div>
               {CALIBRATION_SPOTS.map((spot, idx) => {
@@ -486,7 +513,7 @@ export function CameraDialog({
                         aria-describedby={canCalibrate ? undefined : 'calibrate-hint'}
                         onClick={startDots}
                       >
-                        Calibrate your eyes (about 15 s)
+                        Calibrate your eyes (about 30 s)
                       </button>
                       <button type="button" onClick={close}>
                         Done, head only
@@ -623,7 +650,7 @@ function CalibrationResultDetails({ errorPx, dotErrors }: { errorPx: number | nu
         <p>
           {errorPx === null
             ? 'No overall measurement was available.'
-            : `Median error: about ${Math.round(errorPx)} px. The threshold is ${GAZE_MAX_ERROR_PX} px.`}
+            : `Measured median error before correction is about ${Math.round(errorPx)} px. The threshold is ${GAZE_MAX_ERROR_PX} px.`}
         </p>
         <div
           className="calibration-error-meter"

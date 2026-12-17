@@ -21,6 +21,7 @@ export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'pair' |
 export interface Feedback {
   count: number
   pose: string
+  progress: number
   pinch: number | null
   delay: number
   rate: number
@@ -51,6 +52,7 @@ export function trackHands(
   let ready = false
   let busy = false
   let generation = 0
+  let nextCapture = 0
   let lastSent = -Infinity
   let lastResult = -Infinity
   let lastInput = -Infinity
@@ -133,7 +135,11 @@ export function trackHands(
         windowStart = fpsSum = fpsCount = 0
         return
       }
-      if (busy || at - lastSent < 1000 / sampleHz) return
+      if (busy || at < nextCapture) return
+      // Carry a small scheduling overshoot forward so a 15 Hz camera can deliver 12 Hz instead of 7.5.
+      const interval = 1000 / sampleHz
+      nextCapture =
+        at - nextCapture >= interval ? at + interval : Math.max(nextCapture + interval, at + interval / 2)
       if (fps && baseline) {
         windowStart ||= at
         fpsSum += fps
@@ -228,6 +234,7 @@ export function trackHands(
       reportHand(data.hand, data.count, performance.now() - data.at, command)
     }
     const other = gestures.frame(data.extra, intent.state, data.at)
+    if (other?.kind === 'hold') intent.finishHold()
     const pair = data.extra?.pair
     publish(
       pair
@@ -238,10 +245,11 @@ export function trackHands(
             ? 'release'
             : intent.state,
     )
-    if (data.at - lastFeedback >= 150 || command || (other && other.kind !== 'clear')) {
+    if (gestures.candidate || data.at - lastFeedback >= 150 || command || (other && other.kind !== 'clear')) {
       lastFeedback = data.at
       feedback({
         count: data.count,
+        progress: gestures.progress,
         delay: Math.round(delay),
         rate: sampleHz,
         actualHz:
