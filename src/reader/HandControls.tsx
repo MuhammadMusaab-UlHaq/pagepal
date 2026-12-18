@@ -15,16 +15,16 @@ interface Props {
 }
 
 const labels: Record<HandStatus, string> = {
-  loading: 'Preparing hands…',
+  loading: 'Starting gesture tracking…',
   waiting: 'Show one relaxed hand',
   neutral: 'Hold still briefly',
-  ready: 'Hands ready',
+  ready: 'Ready for gestures',
   pinch: 'Pinched · move up or down',
   drag: 'Scrolling',
   rest: 'Page turn · relax your hand',
-  blocked: 'Hands paused',
+  blocked: 'Gestures paused',
   failed: 'Hand tracking unavailable. Try again or use the keyboard.',
-  pair: 'Two hands - pinch both to zoom',
+  pair: 'Pinch with both hands to zoom',
   release: 'Open your palm between signs',
   lag: 'Waiting for a fresh frame',
 }
@@ -146,6 +146,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
     )
   }, [enabled, viewport, blocked, retry])
 
+  const [returnToLive, setReturnToLive] = useState(false)
   const live = mode === 'live'
   const label = blocked ? labels.blocked : labels[status]
   return (
@@ -153,17 +154,15 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
       <button
         type="button"
         className="hand-toggle"
+        aria-label="Gestures"
         aria-pressed={live && !failed}
         disabled={!live && blocked}
         title={
-          live
-            ? label + ' · Turn hands off'
-            : blocked
-              ? 'Close reader panels first'
-              : 'Practice hand controls'
+          live ? label + ' · Turn gestures off' : blocked ? 'Close reader panels first' : 'Practice gestures'
         }
         onClick={() => {
           setStatus('loading')
+          setReturnToLive(false)
           setMode(live ? 'off' : 'practice')
         }}
       >
@@ -179,10 +178,18 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         >
           <path d="M7 13V6a1.5 1.5 0 0 1 3 0v5-8a1.5 1.5 0 0 1 3 0v8-6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-13 4l-4-6a1.6 1.6 0 0 1 2.5-2Z" />
         </svg>
-        {live ? 'Hands off' : 'Hands'}
+        <span>Gestures</span>
       </button>
       {live && (
-        <button className="hand-toggle" type="button" disabled={blocked} onClick={() => setMode('practice')}>
+        <button
+          className="hand-toggle"
+          type="button"
+          disabled={blocked}
+          onClick={() => {
+            setReturnToLive(true)
+            setMode('practice')
+          }}
+        >
           Practice
         </button>
       )}
@@ -200,10 +207,10 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         ref={dialog}
         className="hand-practice"
         aria-labelledby="hand-title"
-        onCancel={() => setMode('off')}
+        onCancel={() => setMode(returnToLive ? 'live' : 'off')}
       >
-        <h2 id="hand-title">Try hand controls</h2>
-        <p>Choose a gesture for tips. Video stays on this device. Practice only affects the sample.</p>
+        <h2 id="hand-title">Practice gestures</h2>
+        <p>Choose a gesture for instructions. Practice won’t change your book. Video stays on this device.</p>
         {mode === 'practice' && <HandPractice ref={practiceRef} strip={strip} label={label} />}
         <div className="actions">
           {failed && (
@@ -218,7 +225,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
             </button>
           )}
           <button type="button" onClick={() => setMode('off')}>
-            Skip
+            {returnToLive ? 'Turn gestures off' : 'Cancel'}
           </button>
           <button
             type="button"
@@ -229,7 +236,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
               setMode('live')
             }}
           >
-            Enable for this session
+            {returnToLive ? 'Back to reading' : 'Enable gestures'}
           </button>
         </div>
       </dialog>

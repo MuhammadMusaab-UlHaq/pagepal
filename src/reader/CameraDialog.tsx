@@ -38,9 +38,9 @@ const BASELINE_WAIT = formatDuration(POSE_BASELINE_S * 1000)
 const REREAD_WITHIN = formatDuration(REREAD_WINDOW_S * 1000)
 
 const ALLOW_LATER =
-  'To allow it, use the camera icon or the site settings icon in the address bar, then press Turn camera on under Studying with you.'
+  'Allow camera access in Chrome’s site settings, then select Turn camera on.'
 const CLOSE_OTHER_APPS =
-  'Close any other app using it, then press Turn camera on under Studying with you. PagePal will try it again next session.'
+  'Close other apps using the camera, then select Turn camera on.'
 
 interface CameraDialogProps {
   initialStep: CameraDialogStep
@@ -276,7 +276,7 @@ export function CameraDialog({
 
   const stopButton = (
     <button type="button" className="quiet" aria-keyshortcuts="Escape" onClick={stopCalibrating}>
-      Stop calibrating (Esc)
+      Stop (Esc)
     </button>
   )
 
@@ -392,7 +392,7 @@ export function CameraDialog({
           ) : stage === 'ready' ? (
             <div className="calibration-text">
               <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
-                Now a quick check
+                Check accuracy
               </h2>
               <CalibrationProgress
                 label="Calibration progress"
@@ -401,9 +401,7 @@ export function CameraDialog({
                 valueText={`${CALIBRATION_SPOTS.length} of ${CALIBRATION_SPOTS.length} dots recorded`}
               />
               <p id="camera-dialog-description">
-                {CHECK_SPOTS.length} dots come up one at a time and move on by themselves after a few seconds. Just
-                look at each one until it moves; there's nothing to press. When you're ready, press Space or Start the
-                check.
+                Follow the next {CHECK_SPOTS.length} dots with your eyes. Each moves on its own.
               </p>
               <div className="actions">
                 <button ref={startCheckRef} type="button" className="primary" onClick={() => void startCheck()}>
@@ -426,7 +424,7 @@ export function CameraDialog({
                 />
                 <p id="camera-dialog-description" role="status">
                   {dotIndex < 0
-                    ? 'Setting up your eye model…'
+                    ? 'Preparing the accuracy check…'
                     : 'Keep looking at the dot until it moves. No need to press it.'}
                 </p>
                 {stopButton}
@@ -436,13 +434,13 @@ export function CameraDialog({
           ) : stage === 'result' ? (
             <>
               <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
-                {gaze === 'on' ? 'Eyes calibrated' : 'Eye tracking too rough this time'}
+                {gaze === 'on' ? 'Eyes calibrated' : 'Eye tracking needs another try'}
               </h2>
               <div id="camera-dialog-description">{resultText(gaze, errorPx)}</div>
               <CalibrationResultDetails errorPx={errorPx} dotErrors={dotErrors} />
               <div className="actions">
                 <button type="button" className="primary" onClick={close}>
-                  {gaze === 'on' ? 'Done' : 'Done, head only'}
+                  {gaze === 'on' ? 'Done' : 'Head tracking only'}
                 </button>
                 <button type="button" onClick={startDots}>
                   Calibrate again
@@ -454,47 +452,36 @@ export function CameraDialog({
               <h2 ref={headingRef} id="camera-dialog-title" tabIndex={-1}>
                 Camera check
               </h2>
-              <p className="camera-live" role="status">
-                {statusShown && liveLine(camera, checkState)}
-              </p>
-              <div id="camera-dialog-description" className="camera-check-grid">
-                <div className="camera-rules">
-                  {stopped && <p>Calibration stopped. PagePal follows your head only for now.</p>}
-                  {camera === 'on' && checkState.baselineSet && (
-                    <p>Reading posture set. Turn away to see the line above change, then calibrate your eyes.</p>
-                  )}
-                  <p>
-                    {fromStart && 'Your session has started. '}A quick check each time the camera starts, so a laptop
-                    that moved doesn't look like you've drifted off. PagePal checks which way your head points and, if
-                    you calibrate your eyes, roughly which paragraph you're looking at. Not your expression. The picture
-                    stays in this browser and is never recorded or sent.
-                  </p>
-                </div>
-                <aside className="camera-checklist" aria-label="While you read">
-                  <p>While you read:</p>
-                  <ul>
-                    <li>Glances under {DRIFT_WAIT} are ignored.</li>
-                    <li>Turned away or out of view for {RECAP_WAIT} or more: your buddy may offer a recap when you're back.</li>
-                    <li>Out of view for {AWAY_WAIT}: that time stops counting as time together.</li>
-                    <li>
-                      With your eyes calibrated: if they go back to the same part {REREAD_COUNT} times within{' '}
-                      {REREAD_WITHIN}, your buddy may offer a simpler explanation.
-                    </li>
-                  </ul>
-                </aside>
+              <div id="camera-dialog-description" className="camera-rules">
+                <p className="camera-live" role="status">{statusShown && liveLine(camera, checkState)}</p>
+                {stopped && <p>Calibration stopped. Head tracking is still on.</p>}
+                <p>Head tracking helps PagePal notice breaks. For help with passages you reread, calibrate eye tracking.</p>
+                <p>Video stays in your browser. PagePal never saves or uploads it.</p>
+                {camera === 'on' && checkState.baselineSet && (
+                  <button type="button" className="quiet" onClick={restartPoseBaseline}>
+                    Reset posture
+                  </button>
+                )}
               </div>
-              {/* Stays in view at the bottom while the rules scroll, on a short laptop screen. The buttons don't
-                  move as the check goes on: Calibrate shows from the start, and Set posture again comes last. */}
+              <details className="camera-checklist">
+                <summary>When will I get suggestions?</summary>
+                <ul>
+                  <li>Glances shorter than {DRIFT_WAIT} are ignored.</li>
+                  <li>Look away or step away for {RECAP_WAIT} and you may get a recap when you return.</li>
+                  <li>After {AWAY_WAIT} out of view, PagePal stops counting reading time.</li>
+                  <li>Revisit a passage {REREAD_COUNT} times in {REREAD_WITHIN} with eye tracking on and you may get an explanation.</li>
+                </ul>
+              </details>
               <div className="check-actions">
                 {!canCalibrate && (
-                  <p id="calibrate-hint">You can calibrate your eyes once your reading posture is set.</p>
+                  <p id="calibrate-hint">Eye calibration will be available once your posture is set.</p>
                 )}
                 <div className="actions">
+                  <button type="button" className="quiet" onClick={skipForSession}>
+                    Skip camera this session
+                  </button>
                   {gaze === 'on' ? (
                     <>
-                      <button type="button" className="primary" onClick={close}>
-                        Done
-                      </button>
                       <button
                         type="button"
                         aria-disabled={!canCalibrate}
@@ -503,9 +490,15 @@ export function CameraDialog({
                       >
                         Calibrate again
                       </button>
+                      <button type="button" className="primary" onClick={close}>
+                        Done
+                      </button>
                     </>
                   ) : (
                     <>
+                      <button type="button" onClick={close}>
+                        Head tracking only
+                      </button>
                       <button
                         type="button"
                         className="primary"
@@ -513,20 +506,9 @@ export function CameraDialog({
                         aria-describedby={canCalibrate ? undefined : 'calibrate-hint'}
                         onClick={startDots}
                       >
-                        Calibrate your eyes (about 30 s)
-                      </button>
-                      <button type="button" onClick={close}>
-                        Done, head only
+                        Calibrate eyes (30 sec)
                       </button>
                     </>
-                  )}
-                  <button type="button" onClick={skipForSession}>
-                    Turn camera off for this session
-                  </button>
-                  {camera === 'on' && (
-                    <button type="button" onClick={restartPoseBaseline}>
-                      Set posture again
-                    </button>
                   )}
                 </div>
               </div>
@@ -542,27 +524,24 @@ export function CameraDialog({
             <CameraConsentIllustration />
             <div id="camera-dialog-description">
               <p>
-                With the camera on, your buddy notices when you turn away from the screen or leave your desk, and
-                offers a recap when you're back. Without it, your buddy still notices tab switches, idle time and
-                rereading.
+                With the camera on, PagePal can offer a recap when you return and let you use hand gestures.
+                You can still read, ask questions and get suggestions without it.
               </p>
               <p>
-                The video stays in this browser. It's never recorded, saved or sent anywhere. Only the times you
-                turned away go in your session log, on this laptop. PagePal remembers your answer on this laptop, and
-                you can change it at any time under Studying with you, on the right.
+                Video stays in your browser. PagePal saves session events, such as when you looked away,
+                on this device. You can change your choice in the camera menu.
               </p>
             </div>
           </div>
-          {/* The first two are equal: it's the student's choice, and both start the session */}
-          <div className="actions">
-            <button type="button" onClick={() => void choose(true)}>
-              Start with the camera
-            </button>
-            <button type="button" onClick={() => void choose(false)}>
-              Start without the camera
-            </button>
+          <div className="actions camera-choice">
             <button type="button" className="quiet" onClick={close}>
               Cancel
+            </button>
+            <button type="button" onClick={() => void choose(false)}>
+              Continue without camera
+            </button>
+            <button type="button" onClick={() => void choose(true)}>
+              Use camera
             </button>
           </div>
         </>
@@ -574,12 +553,12 @@ export function CameraDialog({
 function noCameraText(camera: SessionCamera, fromStart: boolean): string {
   if (fromStart) {
     return camera === 'blocked'
-      ? `Your session has started without the camera, because Chrome blocked it. ${ALLOW_LATER}`
-      : `Your session has started without the camera, because it didn't start. ${CLOSE_OTHER_APPS}`
+      ? `Chrome blocked camera access. ${ALLOW_LATER}`
+      : `The camera didn’t start. ${CLOSE_OTHER_APPS}`
   }
   return camera === 'blocked'
-    ? `Your session carries on without it. ${ALLOW_LATER}`
-    : `Your session carries on without it. ${CLOSE_OTHER_APPS}`
+    ? `Your session will continue without the camera. ${ALLOW_LATER}`
+    : `Your session will continue without the camera. ${CLOSE_OTHER_APPS}`
 }
 
 function spotStyle(spot: Point) {
@@ -650,7 +629,7 @@ function CalibrationResultDetails({ errorPx, dotErrors }: { errorPx: number | nu
         <p>
           {errorPx === null
             ? 'No overall measurement was available.'
-            : `Measured median error before correction is about ${Math.round(errorPx)} px. The threshold is ${GAZE_MAX_ERROR_PX} px.`}
+            : `Median error before correction was ${Math.round(errorPx)} px. The threshold is ${GAZE_MAX_ERROR_PX} px.`}
         </p>
         <div
           className="calibration-error-meter"
@@ -670,7 +649,7 @@ function CalibrationResultDetails({ errorPx, dotErrors }: { errorPx: number | nu
         <ol className="calibration-dot-results" aria-label="Error at each check point">
           {CHECK_SPOTS.map((_, index) => (
             <li key={index}>
-              <span>Check point {index + 1}</span>
+              <span>Dot {index + 1}</span>
               <span>{calibrationDotErrorLabel(dotErrors[index] ?? null)}</span>
             </li>
           ))}
@@ -684,9 +663,7 @@ function resultText(gaze: GazeStatus, errorPx: number | null): ReactNode {
   if (gaze === 'on' && errorPx !== null) {
     return (
       <p>
-        PagePal's guess of where you look is about {Math.round(errorPx)} pixels off, so it can usually tell which
-        paragraph you're on, but not which line. Your buddy will notice when your eyes keep going back to the same
-        part.
+        PagePal can now estimate which paragraph you’re reading and offer help when you revisit it.
       </p>
     )
   }
@@ -694,11 +671,11 @@ function resultText(gaze: GazeStatus, errorPx: number | null): ReactNode {
     <>
       <p>
         {errorPx === null
-          ? "PagePal couldn't follow your eyes this time: it kept losing your face."
-          : `PagePal's guess of where you look is about ${Math.round(errorPx)} pixels off, often a paragraph or more away. That's common with laptop cameras.`}{' '}
-        For this session it follows your head only, and going back by scrolling still counts.
+          ? 'There weren’t enough clear readings to check eye tracking.'
+          : 'The readings were too far from the dots for reliable eye tracking.'}{' '}
+        You can continue with head tracking or try again.
       </p>
-      <p>Light in front of you, the screen at eye height and keeping your head still while you calibrate all help.</p>
+      <p>Face a light source and keep your head still as you follow the dots.</p>
     </>
   )
 }
@@ -710,13 +687,13 @@ function liveLine(camera: SessionCamera, { pose, baselineSet }: CameraCheckState
   if (pose === null) return 'Looking for your face…'
   if (!baselineSet) {
     return pose === 'noFace'
-      ? "Your face isn't in the picture yet. Tilt the screen back or move the laptop until it is. In a dark room, a light in front of you helps."
-      : `Face found. Look at this window and hold still for ${BASELINE_WAIT} while PagePal learns how you sit to read…`
+      ? "Center your face in the preview. Try more light if needed."
+      : `Face detected. Hold still for ${BASELINE_WAIT} to set your reading posture.`
   }
   const now = pose === 'facing' ? 'Facing the screen' : pose === 'turnedAway' ? 'Turned away' : 'Face not in view'
   return (
     <>
-      Right now: <strong>{now}</strong>
+      <strong>{now}</strong>
     </>
   )
 }

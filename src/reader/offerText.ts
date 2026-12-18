@@ -21,7 +21,7 @@ const KIND_PLURALS: Record<InterventionKind, string> = {
 
 /** Said where the offer was, after Not now. */
 export function notNowText(kind: InterventionKind): string {
-  return `Okay, not now. No more ${KIND_PLURALS[kind]} for ${formatDuration(NOT_NOW_QUIET_S * 1000)}.`
+  return `No more ${KIND_PLURALS[kind]} for ${formatDuration(NOT_NOW_QUIET_S * 1000)}.`
 }
 
 /** What the buddy asks, worded by what made the offer. */
@@ -30,14 +30,14 @@ export function offerAsk({ intervention, trigger }: SessionOffer, sections: Sect
     case 'cameBack':
       return 'Welcome back. Want a quick recap of where you were?'
     case 'idle':
-      return 'Still with me? No rush. Want a quick recap of the last few paragraphs?'
+      return 'Would a recap of the last few paragraphs help?'
     case 'rereading':
-      return 'This part seems tricky. Want it explained more simply?'
+      return 'Would you like a simpler explanation of this passage?'
     case 'sectionEnd': {
       const firstId = intervention.paragraphIds[0]
       const section = sections.find((candidate) => candidate.paragraphs.some((paragraph) => paragraph.id === firstId))
       const title = section?.title
-      return `You've finished ${title ? `“${title}”` : 'this section'}. Want a quick quiz to check what stuck?`
+      return `Ready for a short quiz on ${title ? `“${title}”` : 'this section'}?`
     }
   }
 }
@@ -106,31 +106,27 @@ export function buddyTrouble(error: unknown, kind: BuddyAnswerKind): BuddyTroubl
     case 'buddyOff':
       return { text: `Your buddy can't write ${A_NOUN[kind]} on this laptop, because its answers are switched off. You can keep reading as usual.`, canRetry: false }
     case 'buddyBusy':
-      return { text: 'Your buddy has had a lot of requests in the last minute. Try again in a minute.', canRetry: true }
+      return { text: 'Too many requests. Try again in a minute.', canRetry: true }
     case 'buddyTimeout':
       return { text: `Your ${noun} took too long to write. Try again?`, canRetry: true }
     case 'unreachable':
       return { text: UNREACHABLE_MESSAGE, canRetry: true }
     case 'notFound':
-      return { text: `Your buddy couldn't find this part of the PDF, so there's no ${noun} this time.`, canRetry: false }
+      return { text: `This passage is no longer available.`, canRetry: false }
     default:
       return { text: `Something went wrong while writing your ${noun}. Try again?`, canRetry: true }
   }
 }
 
 /** Under the chat box, before anything is asked: what it's for and what leaves the laptop. */
-export const CHAT_HINT =
-  "Ask about what's on your screen. Your question and the text of the pages it's on go to Groq, an online AI service, to write the answer. Press Enter to ask, or Shift+Enter for a new line."
-
-/** Added to CHAT_HINT when Speak shows. */
-export const CHAT_SPEAK_HINT =
-  'Or press Speak: what you say is turned into text in this browser, and the recording never leaves it.'
+export const CHAT_HINT = 'Groq receives your question and text from the pages in view.'
+export const CHAT_SPEAK_HINT = 'Voice transcription stays in your browser.'
 
 /** While Speak is in use, read out as it changes. */
 export function voiceStatusText(status: VoiceStatus): string {
   switch (status) {
     case 'listening':
-      return "Listening… Press Done speaking when you've finished, or just stop talking."
+      return "Listening… Pause or select Done speaking to finish."
     case 'writing':
       return 'Writing down what you said…'
     case 'idle':

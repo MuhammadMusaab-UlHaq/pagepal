@@ -71,10 +71,10 @@ describe('summary words', () => {
 
   it('narrates session metrics without judging', () => {
     expect(sessionNarrative(NARRATIVE_SUMMARY)).toBe(
-      'You studied for 2 min and were focused for 75% of that time. 1 drift was recorded. You used 1 recap and 0 simpler explanations. You got 1 of 2 quiz questions right.',
+      'You studied for 2 min. Estimated focus was 75%. You used 1 recap. You answered 1 of 2 correctly.',
     )
-    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 0, quiz: null })).toContain('No drifts were recorded.')
-    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 2 })).toContain('2 drifts were recorded.')
-    expect(sessionNarrative({ ...NARRATIVE_SUMMARY, drifts: 0, quiz: null })).toContain('No quiz was completed.')
+    const quiet = { ...NARRATIVE_SUMMARY, quiz: null, used: { ...NARRATIVE_SUMMARY.used, recap: 0 } }
+    expect(sessionNarrative(quiet)).toBe('You studied for 2 min. Estimated focus was 75%.')
+    expect(sessionNarrative({ ...quiet, activeMs: 0 })).toBe('No study time was recorded.')
   })
 })

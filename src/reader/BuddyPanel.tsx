@@ -18,9 +18,9 @@ export const ANNOUNCE_DELAY_MS = 100
 const PAUSE_LIMIT = SESSION_PAUSE_LIMIT_S === 3600 ? 'an hour' : formatDuration(SESSION_PAUSE_LIMIT_S * 1000)
 
 const CAMERA_BLOCKED =
-  'Chrome blocked the camera, so your buddy is working without it. To allow it, use the camera icon or the site settings icon in the address bar, then press Turn camera on under Studying with you.'
+  'Chrome blocked camera access. Allow access in site settings, then select Turn camera on.'
 const CAMERA_FAILED =
-  "The camera didn't start or stopped working, so your buddy is working without it. Close any other app using it, then press Turn camera on under Studying with you."
+  'Camera unavailable. Close other apps using it, then select Turn camera on.'
 
 interface BuddyPanelProps {
   collapsed: boolean
@@ -127,8 +127,8 @@ export function BuddyPanel({
     if (status === 'ended' && (before === 'running' || before === 'paused')) {
       const ended = `Session ended after ${activeMinutes === 0 ? 'less than a minute' : `${activeMinutes} min`}.`
       if (!canUndoEnd) return ended
-      const undo = 'You can undo it in Messages until you start a new session or leave this document.'
-      return `${ended} Ended it by mistake? ${undo}`
+      const undo = 'Select Reopen session in Messages before leaving the book or starting another session.'
+      return `${ended} ${undo}`
     }
     return ''
   })
@@ -156,7 +156,7 @@ export function BuddyPanel({
   // Seeing the summary makes the end final, as leaving the PDF does, so the summary has the whole session.
   const summaryButton = (
     <button type="button" onClick={onSeeSummary}>
-      See your session summary
+      View summary
     </button>
   )
 
@@ -194,11 +194,11 @@ export function BuddyPanel({
       return (
         <>
           <p id="session-ended">
-            Session ended. Ended it by mistake? You can undo until you start a new session or leave this document.
+            You can reopen this session until you leave the book or start another session.
           </p>
           <div className="offer-actions">
             <button ref={undoButtonRef} type="button" aria-describedby="session-ended" onClick={onUndoEnd}>
-              Undo end session
+              Reopen session
             </button>
             {summaryButton}
           </div>
@@ -215,7 +215,7 @@ export function BuddyPanel({
 
   function noOfferText() {
     if (!hasText) {
-      return "Your buddy can't help with this PDF, because PagePal found no readable text in it. It may be a scan. You can still read it here."
+      return "This PDF may be a scan. You can read it here, but study sessions need selectable text."
     }
     if (endedAfterPauseLimit !== null && (status === 'none' || status === 'ended')) {
       return `Your last session ended after ${PAUSE_LIMIT} on pause (${together(endedAfterPauseLimit)}).`
@@ -227,24 +227,24 @@ export function BuddyPanel({
         }
         return (
           <>
-            Start a session for recaps, explanations and short quizzes while you read.
+            Start a session for recaps, explanations and quizzes.
             <span className="buddy-note">
-              <strong>What PagePal notices</strong>
-              Tab and app switches, idle time and scrolling back. The optional camera also detects when you look away.
+              <strong>What PagePal checks</strong>
+              PagePal checks for app switches, inactivity and scrolling back. The camera can also detect when you look away.
             </span>
             <span className="buddy-note">
               <strong>Your privacy</strong>
-              Video stays in your browser. Session logs stay on this laptop. PagePal sends relevant text to Groq,
-              an online AI service, only when you ask a question or accept help.
+              Video stays in your browser and logs stay on this device. Groq, an AI service, receives relevant text
+              when you ask a question or accept help.
             </span>
           </>
         )
       case 'running':
-        return 'Nothing yet. When your buddy has a suggestion, it will show here with the reason why.'
+        return 'Suggestions will appear here as you read.'
       case 'paused':
-        return "Paused. Your buddy isn't noticing anything until you press Resume."
+        return "Tracking is paused. Select Resume to continue."
       case 'ended':
-        return 'Session ended. Start a new one whenever you like.'
+        return 'Session complete.'
     }
   }
 
@@ -276,7 +276,7 @@ export function BuddyPanel({
           {hasText && !collapsed && (
             <StudyCat status={status} help={offer?.intervention.kind ?? accepted?.kind ?? null} />
           )}
-          <h2 id="buddy-heading">{welcoming ? 'Ready when you are' : 'Studying with you'}</h2>
+          <h2 id="buddy-heading">{welcoming ? 'Ready to read' : 'Study session'}</h2>
           {!welcoming && <p>{buddyLine(hasText, status, activeMinutes)}</p>}
           <CameraRow
             hasText={hasText}
@@ -300,26 +300,22 @@ export function BuddyPanel({
           <div role="status">
             {saveFailing && (
               <p className="notice">
-                PagePal on this laptop isn't responding, so your place isn't being saved. Check that it's still
-                running.
+                Your reading position isn’t being saved. Check that PagePal is running and try again.
               </p>
             )}
             {logFailing && (
               <p className="notice">
-                PagePal on this laptop isn't responding, so this session isn't being saved. Check that it's still
-                running.
+                Your session isn’t being saved. Check that PagePal is running and try again.
               </p>
             )}
             {summaryFailing && (
               <p className="notice">
-                PagePal on this laptop isn't responding, so the summary can't open. Check that it's still running,
-                then try again.
+                The summary couldn’t open. Check that PagePal is running and try again.
               </p>
             )}
             {startFailing && (
               <p className="notice">
-                PagePal on this laptop isn't responding, so the session didn't start. Check that it's still running,
-                then try again.
+                The session couldn’t start. Check that PagePal is running and try again.
               </p>
             )}
             {status === 'running' && camera === 'blocked' && <p className="notice">{CAMERA_BLOCKED}</p>}
@@ -356,18 +352,18 @@ function announce(region: HTMLElement | null, text: string): () => void {
 }
 
 function together(minutes: number): string {
-  return minutes === 0 ? 'under a minute together' : `${minutes} min together`
+  return minutes === 0 ? 'less than a minute' : `${minutes} min`
 }
 
 function buddyLine(hasText: boolean, status: SessionStatus, minutes: number): string {
   if (!hasText) return 'Not available for this PDF'
   switch (status) {
     case 'none':
-      return 'Ready when you are'
+      return 'Ready to read'
     case 'running':
-      return minutes === 0 ? 'Just started' : `${minutes} min together`
+      return minutes === 0 ? 'Just started' : `${minutes} min`
     case 'paused':
-      return minutes === 0 ? 'Paused · just started' : `Paused · ${minutes} min together`
+      return minutes === 0 ? 'Paused · just started' : `Paused · ${minutes} min`
     case 'ended':
       return `Session ended · ${together(minutes)}`
   }

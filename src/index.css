@@ -684,8 +684,7 @@ button.quiet {
   margin: -0.55rem -0.5rem 0 0;
 }
 
-.book-cover,
-.add-cover {
+.book-cover {
   display: grid;
   place-content: center;
   width: 100%;
@@ -725,17 +724,7 @@ button.quiet {
   object-fit: contain;
 }
 
-.add-cover {
-  border: 1px dashed var(--muted);
-  gap: 0.6rem;
-  justify-items: center;
-  font-size: 0.9rem;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.doc-list-item:has(.open-button:is(:hover, :focus-visible)) .book-cover,
-.add-cover:hover {
+.doc-list-item:has(.open-button:is(:hover, :focus-visible)) .book-cover {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -760,6 +749,7 @@ button.quiet {
 }
 
 .add-result:has(.status:empty):not(:has(button)) {
+  padding: 0;
   min-height: 0;
   margin: 0;
 }
@@ -848,8 +838,16 @@ button.quiet {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1rem;
-  min-height: 3rem; /* room for "Open it", so the list doesn't move when it appears */
-  margin: 1rem 0 2rem;
+  padding: 0.6rem 1rem;
+  background: var(--tonal);
+  border-radius: 1rem;
+  margin: 1rem 0 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.add-result .status {
+  flex: 1 1 15rem;
+  max-width: none;
 }
 
 .status {
@@ -915,21 +913,31 @@ dialog.camera-dialog {
   height: auto;
 }
 
-.camera-check-grid {
-  display: grid;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
 .camera-checklist {
-  padding: 1rem;
-  border: 1px solid var(--hairline);
-  border-radius: 0.5rem;
-  background: var(--bg-subtle);
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
 }
 
-.camera-checklist p {
+.camera-checklist summary {
+  cursor: pointer;
+  color: var(--accent-text);
   font-weight: 600;
+}
+
+.camera-checklist ul {
+  margin-bottom: 0;
+  padding-left: 1.25rem;
+}
+
+.camera-dialog .actions {
+  gap: 0.65rem;
+  justify-content: flex-end;
+}
+
+.camera-choice > .quiet,
+.check-actions .actions > .quiet {
+  margin-right: auto;
 }
 
 .calibration-progress {
@@ -999,8 +1007,24 @@ dialog.camera-dialog {
     grid-template-columns: minmax(12rem, 0.8fr) minmax(0, 1.2fr);
   }
 
-  .camera-check-grid {
-    grid-template-columns: minmax(0, 1.2fr) minmax(14rem, 0.8fr);
+  dialog.camera-dialog[open]:has(.camera-preview:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    column-gap: 1.5rem;
+  }
+
+  .camera-dialog .camera-preview:not([hidden]) {
+    max-width: none;
+    margin: 0;
+    border-radius: 1rem;
+  }
+
+  .camera-dialog:has(.camera-preview:not([hidden])) > h2 {
+    order: -1;
+  }
+
+  .camera-dialog:has(.camera-preview:not([hidden])) > :is(h2, .check-actions, .camera-checklist, .drop-guard-message) {
+    grid-column: 1 / -1;
   }
 
   .calibration-result {
@@ -1920,8 +1944,8 @@ dialog.calibrating {
 
 /* Room for its longest line, so the dialog doesn't jump as the line changes */
 dialog .camera-live {
-  min-height: 3lh;
-  margin-bottom: 1rem;
+  min-height: 1lh;
+  font-weight: 600;
 }
 
 .camera-rules p,
@@ -1937,7 +1961,7 @@ dialog .camera-live {
 .check-actions {
   position: sticky;
   bottom: -2rem;
-  margin: 1.5rem -2rem -2rem;
+  margin: 1rem -2rem -2rem;
   padding: 1rem 2rem 2rem;
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -2498,7 +2522,7 @@ dialog .camera-live {
 
 .summary-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 1rem;
   margin: 1.5rem 0 0;
 }
@@ -2709,7 +2733,7 @@ dialog .camera-live {
   display: flex;
   flex-wrap: wrap;
   gap: 1.5rem;
-  margin-top: 3rem;
+  margin: 0 0 1rem;
 }
 
 .summary-links a {

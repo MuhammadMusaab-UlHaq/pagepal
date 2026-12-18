@@ -15,23 +15,19 @@ export const OFFER_NAMES: Record<InterventionKind, string> = {
   quiz: 'a quiz',
 }
 
-export const REREAD_NOTE =
-  'Only parts your buddy offered to explain are counted here, so rereading it noticed while it was quiet may be missing.'
+export const REREAD_NOTE = 'Only passages your buddy offered to explain appear here.'
 
 export function sessionNarrative(summary: SessionSummary): string {
-  const drift =
-    summary.drifts === 0
-      ? 'No drifts were recorded.'
-      : summary.drifts === 1
-        ? '1 drift was recorded.'
-        : `${summary.drifts} drifts were recorded.`
-  const recap = `${summary.used.recap} recap${summary.used.recap === 1 ? '' : 's'}`
-  const explanation = `${summary.used.explain} simpler explanation${summary.used.explain === 1 ? '' : 's'}`
-  const quiz =
-    summary.quiz === null
-      ? 'No quiz was completed.'
-      : `You got ${summary.quiz.correct} of ${summary.quiz.total} quiz questions right.`
-  return `You studied for ${roughDuration(summary.activeMs)} and were focused for ${percentOf(summary.focusedMs, summary.activeMs)} of that time. ${drift} You used ${recap} and ${explanation}. ${quiz}`
+  if (!summary.activeMs) return 'No study time was recorded.'
+  const focus = percentOf(summary.focusedMs, summary.activeMs)
+  const parts = [`You studied for ${roughDuration(summary.activeMs)}. Estimated focus was ${focus}.`]
+  const { recap, explain } = summary.used
+  const help = []
+  if (recap) help.push(`${recap} recap${recap === 1 ? '' : 's'}`)
+  if (explain) help.push(`${explain} explanation${explain === 1 ? '' : 's'}`)
+  if (help.length) parts.push(`You used ${help.join(' and ')}.`)
+  if (summary.quiz) parts.push(`You answered ${summary.quiz.correct} of ${summary.quiz.total} correctly.`)
+  return parts.join(' ')
 }
 
 /** A length of time to the minute, as a person would say it: "under a minute", "12 min", "1 h 5 min". */

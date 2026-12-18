@@ -75,14 +75,14 @@ export function cameraLine(
     if (camera === 'on') {
       if (faceMissing) return 'Camera on · Face not in view'
       if (gaze === 'on') return 'Camera on · head and eyes'
-      return gaze === 'tooRough' ? 'Camera on · head only, eyes too rough' : 'Camera on · head only'
+      return gaze === 'tooRough' ? 'Camera on · head only, eye calibration needed' : 'Camera on · head only'
     }
     if (cameraSkipped) return 'Camera off for this session'
     return choice === 'off' ? 'Camera off · stays off next time' : 'Camera off'
   }
   if (status === 'paused') {
     const next = choice === 'on' && !cameraSkipped ? 'turn on' : 'stay off'
-    return `Camera off while paused · it will ${next} when you resume`
+    return `Camera off · will ${next} when you resume`
   }
   const next = choice === 'on' ? 'turn on' : 'stay off'
   return `Camera off · it will ${next} when you start`

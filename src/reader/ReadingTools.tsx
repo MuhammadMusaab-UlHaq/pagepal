@@ -204,7 +204,7 @@ export function ReadingTools({ doc, current, selection, marks, onMarks, jump, fo
               }}
             />
             <p role="status">
-              {needle && (matches.length ? matches.length + ' matching paragraphs' : 'No matches')}
+              {needle && (matches.length ? matches.length === 1 ? '1 matching paragraph' : matches.length + ' matching paragraphs' : 'No matches')}
             </p>
             {matches.slice(0, limit).map((p) => {
               const at = p.text.toLowerCase().indexOf(needle)
@@ -222,7 +222,6 @@ export function ReadingTools({ doc, current, selection, marks, onMarks, jump, fo
         )}
         {active === 'Notebook' && (
           <>
-            <p>Click a paragraph to choose it before opening your notebook.</p>
             {editing !== here && <button onClick={() => edit(here)}>Use current paragraph</button>}
             <blockquote>{selected?.text.slice(0, 160)}</blockquote>
             <button

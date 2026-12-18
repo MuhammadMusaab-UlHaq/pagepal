@@ -163,9 +163,6 @@ export function ChatBox({ turn, prefill, collapsed, onAsk, onRetry, onClear }: C
             }}
             onKeyDown={onKeyDown}
           />
-          <p id="chat-hint" className="field-hint">
-            {voice.available ? `${CHAT_HINT} ${CHAT_SPEAK_HINT}` : CHAT_HINT}
-          </p>
           <div className="offer-actions">
             <button type="submit">Ask</button>
             {voice.available && (
@@ -190,6 +187,11 @@ export function ChatBox({ turn, prefill, collapsed, onAsk, onRetry, onClear }: C
               </button>
             )}
           </div>
+          <p id="chat-hint" className="field-hint">
+            Enter to ask · Shift+Enter for a new line
+            <br />
+            {voice.available ? `${CHAT_HINT} ${CHAT_SPEAK_HINT}` : CHAT_HINT}
+          </p>
           <div role="status" className="voice-status">
             {voice.status !== 'idle' && <p className="buddy-writing">{voiceStatusText(voice.status)}</p>}
             {voice.status === 'idle' && voice.trouble && <p className="notice">{voiceTroubleText(voice.trouble)}</p>}

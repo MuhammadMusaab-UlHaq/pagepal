@@ -56,7 +56,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
       <h1 ref={headingRef} tabIndex={-1}>
         {creating ? 'Create your PagePal account' : 'Sign in to PagePal'}
       </h1>
-      <p className="intro">Your books and reading progress stay in your account on this laptop.</p>
+      <p className="intro">Your library and reading progress are saved on this device.</p>
       {notice && (
         <p role="status" className="notice">
           {notice}
@@ -67,8 +67,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
           <label htmlFor="username">Username</label>
           {creating && (
             <p id="username-hint" className="field-hint">
-              2 to 32 letters, numbers, dots, dashes or underscores. Your participant number works well; don't use your
-              name or email.
+              Use 2–32 letters, numbers, dots, dashes or underscores.
             </p>
           )}
           <input
@@ -85,7 +84,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
           <label htmlFor="password">Password</label>
           {creating && (
             <p id="password-hint" className="field-hint">
-              At least 8 characters. PagePal can't reset a forgotten password, so pick one you'll remember.
+              Use 8–128 characters. Passwords can’t be reset.
             </p>
           )}
           <input
@@ -125,7 +124,7 @@ export function SignInScreen({ notice, onSignedIn }: SignInScreenProps) {
 function errorMessage(failure: unknown, username: string): string {
   switch (failure instanceof ApiError ? failure.code : null) {
     case 'wrongCredentials':
-      return "That username and password don't match. Check them and try again."
+      return "Incorrect username or password. Try again."
     case 'usernameTaken':
       return `“${username}” is already taken on this laptop. Choose another, or sign in.`
     case 'invalidUsername':

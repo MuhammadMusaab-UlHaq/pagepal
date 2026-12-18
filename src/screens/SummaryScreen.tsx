@@ -68,22 +68,22 @@ export function SummaryScreen({ sessionId }: { sessionId: string }) {
   const doc = load.status === 'ready' ? load.doc : null
   return (
     <main className="summary-screen">
+      <p className="summary-links">
+        {doc && (
+          <a href={readerPath(doc.id)} onClick={(event) => followLink(event, readerPath(doc.id))}>
+            Back to book
+          </a>
+        )}
+        <a href={LIBRARY_PATH} onClick={(event) => followLink(event, LIBRARY_PATH)}>
+          Library
+        </a>
+      </p>
       <h1 ref={headingRef} tabIndex={-1}>
         Your session
       </h1>
       {load.status === 'loading' && <p className="loading-status" role="status">Loading the summary…</p>}
       {load.status === 'failed' && <p className="notice">{load.text}</p>}
       {load.status === 'ready' && <Summary log={load.log} doc={load.doc} summary={load.summary} />}
-      <p className="summary-links">
-        {doc && (
-          <a href={readerPath(doc.id)} onClick={(event) => followLink(event, readerPath(doc.id))}>
-            Back to {doc.name}
-          </a>
-        )}
-        <a href={LIBRARY_PATH} onClick={(event) => followLink(event, LIBRARY_PATH)}>
-          Your library
-        </a>
-      </p>
       {dropMessage && (
         <p className="drop-guard-message" role="status" aria-live="polite">
           {dropMessage}
@@ -98,10 +98,71 @@ function Summary({ log, doc, summary }: { log: SessionLog; doc: StudyDoc | null;
   return (
     <>
       <p className="intro">
-        {doc ? doc.name : 'A document you have since removed'} · {sessionWhen(log.startedAt, summary.endedAt)}
-        {summary.endedAt === null && ' (still open, so this is how it went so far)'}
+        {doc ? doc.name : 'Removed book'} · {sessionWhen(log.startedAt, summary.endedAt)}
+        {summary.endedAt === null && ' · In progress'}
       </p>
       <p className="summary-narrative">{sessionNarrative(summary)}</p>
+      <dl className="summary-stats">
+        <div>
+          <dt>Studying</dt>
+          <dd>{stretchDuration(summary.activeMs)}</dd>
+          {summary.pausedMs > 0 && <dd className="summary-note">plus {roughDuration(summary.pausedMs)} paused</dd>}
+        </div>
+        <div>
+          <dt>Focused</dt>
+          <dd>{stretchDuration(summary.focusedMs)}</dd>
+          <dd className="summary-note">{percentOf(summary.focusedMs, summary.activeMs)} of study time</dd>
+        </div>
+        <div>
+          <dt>Drifts</dt>
+          <dd>{summary.drifts}</dd>
+        </div>
+        <div>
+          <dt>Recaps used</dt>
+          <dd>{used.recap}</dd>
+          {used.explain > 0 && <dd className="summary-note">and {used.explain} simpler explanation{used.explain === 1 ? '' : 's'}</dd>}
+        </div>
+        <div>
+          <dt>Quiz score</dt>
+          <dd>{summary.quiz ? `${summary.quiz.correct} of ${summary.quiz.total}` : 'No quiz'}</dd>
+        </div>
+        <div>
+          <dt>Questions asked</dt>
+          <dd>{summary.chats}</dd>
+        </div>
+      </dl>
+
+      <h2>Your focus over time</h2>
+      <Timeline summary={summary} />
+
+      <h2>Session activity</h2>
+      {summary.buddyLog.length === 0 ? (
+        <p>No suggestions or questions this session.</p>
+      ) : (
+        <ol className="buddy-log">
+          {summary.buddyLog.map((entry) => (
+            <li key={`${entry.type}-${entry.at}`}>
+              <time dateTime={new Date(entry.at).toISOString()}>{clockTime(entry.at)}</time>
+              {entry.type === 'chat' ? (
+                <p>You asked your buddy a question.</p>
+              ) : (
+                <div>
+                  <p className="buddy-log-what">Offered {OFFER_NAMES[entry.kind]}</p>
+                  <p className="summary-note">{entry.whyNow.detected}.</p>
+                  <p>
+                    {responseText(entry.response)}
+                    {entry.quiz && ` ${quizText(entry.quiz.correct, entry.quiz.total)}`}
+                  </p>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <h2>Parts you reread most</h2>
+      <Rereads summary={summary} doc={doc} />
+
       <div className="summary-export-actions" role="group" aria-label="Export this summary">
         <button
           type="button"
@@ -128,67 +189,6 @@ function Summary({ log, doc, summary }: { log: SessionLog; doc: StudyDoc | null;
           Download CSV
         </button>
       </div>
-
-      <dl className="summary-stats">
-        <div>
-          <dt>Studying</dt>
-          <dd>{roughDuration(summary.activeMs)}</dd>
-          {summary.pausedMs > 0 && <dd className="summary-note">plus {roughDuration(summary.pausedMs)} paused</dd>}
-        </div>
-        <div>
-          <dt>Focused</dt>
-          <dd>{roughDuration(summary.focusedMs)}</dd>
-          <dd className="summary-note">{percentOf(summary.focusedMs, summary.activeMs)} of your studying</dd>
-        </div>
-        <div>
-          <dt>Drifts</dt>
-          <dd>{summary.drifts}</dd>
-        </div>
-        <div>
-          <dt>Recaps used</dt>
-          <dd>{used.recap}</dd>
-          {used.explain > 0 && <dd className="summary-note">and {used.explain} simpler explanation{used.explain === 1 ? '' : 's'}</dd>}
-        </div>
-        <div>
-          <dt>Quiz score</dt>
-          <dd>{summary.quiz ? `${summary.quiz.correct} of ${summary.quiz.total}` : 'No quiz'}</dd>
-        </div>
-        <div>
-          <dt>Questions asked</dt>
-          <dd>{summary.chats}</dd>
-        </div>
-      </dl>
-
-      <h2>Your focus over time</h2>
-      <Timeline summary={summary} />
-
-      <h2>What your buddy did</h2>
-      {summary.buddyLog.length === 0 ? (
-        <p>Your buddy stayed quiet this session, and you didn't ask it anything.</p>
-      ) : (
-        <ol className="buddy-log">
-          {summary.buddyLog.map((entry) => (
-            <li key={`${entry.type}-${entry.at}`}>
-              <time dateTime={new Date(entry.at).toISOString()}>{clockTime(entry.at)}</time>
-              {entry.type === 'chat' ? (
-                <p>You asked your buddy a question.</p>
-              ) : (
-                <div>
-                  <p className="buddy-log-what">Offered {OFFER_NAMES[entry.kind]}</p>
-                  <p className="summary-note">{entry.whyNow.detected}.</p>
-                  <p>
-                    {responseText(entry.response)}
-                    {entry.quiz && ` ${quizText(entry.quiz.correct, entry.quiz.total)}`}
-                  </p>
-                </div>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-
-      <h2>Parts you reread most</h2>
-      <Rereads summary={summary} doc={doc} />
     </>
   )
 }
@@ -209,7 +209,7 @@ function Timeline({ summary }: { summary: SessionSummary }) {
   const filteredTimeline =
     selectedKind === null ? summary.timeline : summary.timeline.filter((segment) => segment.kind === selectedKind)
   const end: EpochMs = summary.timeline.at(-1)?.to ?? summary.startedAt
-  const described = shown.map((kind) => `${TIMELINE_NAMES[kind]} ${roughDuration(totals[kind])}`).join(', ')
+  const described = shown.map((kind) => `${TIMELINE_NAMES[kind]} ${stretchDuration(totals[kind])}`).join(', ')
   if (summary.timeline.length === 0) return <p>The session was too short to show.</p>
   return (
     <figure className="timeline">
@@ -233,7 +233,7 @@ function Timeline({ summary }: { summary: SessionSummary }) {
               onClick={() => setSelectedKind((current) => (current === kind ? null : kind))}
             >
               <span className={`timeline-swatch ${kind}`} aria-hidden="true" />
-              {TIMELINE_NAMES[kind]} <span className="summary-note">{roughDuration(totals[kind])}</span>
+              {TIMELINE_NAMES[kind]} <span className="summary-note">{stretchDuration(totals[kind])}</span>
             </button>
           </li>
         ))}
@@ -290,7 +290,7 @@ function Rereads({ summary, doc }: { summary: SessionSummary; doc: StudyDoc | nu
   if (summary.rereadMost.length === 0) {
     return <p>Your buddy didn't offer to explain any part this session. {REREAD_NOTE}</p>
   }
-  if (!doc) return <p>The PDF has been removed, so its paragraphs can't be shown.</p>
+  if (!doc) return <p>This book was removed. Its passages are no longer available.</p>
   const paragraphs = new Map(
     doc.sections.flatMap((section) => section.paragraphs.map((paragraph) => [paragraph.id, { section, paragraph }] as const)),
   )
@@ -316,7 +316,7 @@ function Rereads({ summary, doc }: { summary: SessionSummary; doc: StudyDoc | nu
                   </a>
                 </>
               ) : (
-                <p>A paragraph that's no longer in this PDF.</p>
+                <p>This passage is no longer available.</p>
               )}
               <p className="summary-note">
                 Noticed {times === 1 ? 'once' : `${times} times`}

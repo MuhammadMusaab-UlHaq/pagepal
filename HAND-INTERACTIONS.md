@@ -10,19 +10,19 @@ Musaab chose multimodal interaction on 17 December 2026. The scope includes read
 
 Phases 0 and 1 use the existing MediaPipe package with a local [Hand Landmarker model](vendor/mediapipe/hand_landmarker.md). Pinch and swipe need only geometry, so the worker skips pose classification. The worker also uses hand geometry for the phase 2–4 prototypes. It reserves two hands for PDF zoom. Point uses the central 70% of the camera frame mapped to the window, without individual calibration. Voice stays independent.
 
-In development, press Ctrl+Shift+G with Hands open to see a mirrored preview. Pink marks the thumb and index tips. The preview uses the same frame as detection, stays in memory and stops when debug mode closes.
+In development, press Ctrl+Shift+G with gestures enabled to see a mirrored preview. Pink marks the thumb and index tips. The preview uses the same frame as detection, stays in memory and stops when debug mode closes.
 
 In the reader, select a paragraph in Text view or use calibrated gaze. Hold a pinch still for 500 ms to preview an explanation or show a V to preview a bookmark. Relax your hand, then give a thumbs-up to confirm or thumbs-down to cancel. With a visible buddy offer, thumbs-up previews acceptance and thumbs-down dismisses. For pointing, choose Point, aim with one index finger and then pinch, or stroke across the kitten. In PDF view show two open hands, pinch both, and change the distance between them.
 
-Start a session with the camera, finish the camera check, choose **Hands**, then practice on the sample. Pick any of the 12 gestures for instructions. The checklist counts distinct actions and Reset clears it. The preview mirrors your hands and shows landmark dots, the current pose, pinch ratio, processing delay and measured / target sample rate. Choose **Practice** to return from live controls. Gaze calibration is optional. Wait for **Hands ready** before pinching. **Enable for this session** switches from the sample to the document. Pausing or turning off the camera clears hand opt-in. Choose **Hands** again after resuming.
+Start a session with the camera, finish the camera check, choose **Gestures**, then practice on the sample. Pick any of the 12 gestures for instructions. The checklist counts distinct actions and Reset clears it. The preview mirrors your hands and shows landmark dots, the current pose, pinch ratio, processing delay and measured / target sample rate. Choose **Practice** to return from live controls. Gaze calibration is optional. Wait for **Ready for gestures** before pinching. **Enable gestures** switches from the sample to the document. Pausing or turning off the camera clears hand opt-in. Choose **Gestures** again after resuming.
 
 The browser checks used a simulated camera for model startup and synthetic hand observations for navigation. Before a study, check relaxed hand visibility, reaction time, face tracking throughput and accidental turns with participants on the target laptop.
 
 ## What the student sees
 
-1. Start a camera-enabled study session. Hand controls start **off**. A separate Hands button beside camera status explains local processing and offers a short practice mode. Choosing camera alone never enables hands.
-2. Practice with either hand. A mirrored preview and a label show whether PagePal sees the hand. Pinching moves a sample strip only. Offer **Enable for this session** and **Skip**. Keep **Hands off** available in focus mode.
-3. Pinch thumb and index finger, then move up to pull the page up. Release to stop immediately. A small label changes from **Hands ready** to **Scrolling**. No permanent cursor, video tile or moving hand skeleton.
+1. Start a camera-enabled study session. Hand controls start **off**. A separate Gestures button beside camera status explains local processing and offers a short practice mode. Choosing camera alone never enables hands.
+2. Practice with either hand. A mirrored preview and a label show whether PagePal sees the hand. Pinching moves a sample strip only. Offer **Enable gestures** and **Cancel**. Keep the **Gestures** toggle available in focus mode.
+3. Pinch thumb and index finger, then move up to pull the page up. Release to stop immediately. A small label changes from **Ready for gestures** to **Scrolling**. No permanent cursor, video tile or moving hand skeleton.
 4. To ask for help, look at a paragraph and hold a stationary pinch. PagePal outlines one passage and shows its first line, **Explain**, **Cancel**, and “Explain sends this paragraph to Groq.” Release, then give a deliberate thumbs-up or press Explain. The outline stays fixed while the student looks at the controls.
 5. If the wrong passage lights up, cancel or select a paragraph manually. When gaze is uncertain, PagePal offers manual selection. No guessed paragraph goes to the service.
 

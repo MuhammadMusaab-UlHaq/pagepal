@@ -8,6 +8,31 @@
   gap: 0.4rem;
   padding-left: 0.4rem;
 }
+@media (max-width: 89rem) {
+  .reader-title-row:has(.hand-toggle) {
+    gap: 0.3rem;
+  }
+
+  .reader-title-row:has(.hand-toggle)
+    :is(.hand-toggle, .focus-mode-toggle, .studying-status-pill, .session-controls button) {
+    padding-inline: 0.55rem;
+  }
+}
+
+@media (max-width: 79rem) {
+  .reader-title-row:has(.hand-toggle) :is(.session-elapsed, .focus-mode-toggle > span, .hand-toggle > span) {
+    display: none;
+  }
+
+  .reader-title-row:has(.hand-toggle) .reader-title {
+    flex-basis: 4rem;
+  }
+
+  .reader-title-row:has(.hand-toggle) .session-main {
+    min-width: 4rem;
+  }
+}
+
 .hand-toggle {
   display: inline-flex;
   align-items: center;
@@ -226,6 +251,8 @@ dialog.hand-practice {
   margin-bottom: 0.2rem;
 }
 .hand-practice .actions {
+  justify-content: flex-end;
+  gap: 0.65rem;
   background: var(--surface);
   padding-block: 0.35rem;
   z-index: 11;

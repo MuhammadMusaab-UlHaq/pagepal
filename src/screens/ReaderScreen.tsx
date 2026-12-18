@@ -996,6 +996,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
             type="button"
             className="focus-mode-toggle with-icon"
             aria-pressed={focusMode}
+            aria-label={focusMode ? 'Exit focus' : 'Focus'}
             aria-keyshortcuts="F"
             title={focusMode ? 'Exit focus (F)' : 'Focus (F)'}
             onClick={toggleFocusMode}
@@ -1003,7 +1004,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" />
             </svg>
-            {focusMode ? 'Exit focus' : 'Focus'}
+            <span>{focusMode ? 'Exit focus' : 'Focus'}</span>
           </button>
           <SessionControls
             status={sessionStatus}

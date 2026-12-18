@@ -41,7 +41,7 @@ export function PastSessions({ docs }: { docs: DocSummary[] | null }) {
       <p className="intro">See how a session went: your focus over time, what your buddy did and your quiz scores.</p>
       <ul>
         {shown.map((session) => {
-          const name = (session.docId !== null && names.get(session.docId)) || 'A document you have since removed'
+          const name = (session.docId !== null && names.get(session.docId)) || 'Removed book'
           return (
             <li key={session.id}>
               <a href={summaryPath(session.id)} onClick={(event) => followLink(event, summaryPath(session.id))}>

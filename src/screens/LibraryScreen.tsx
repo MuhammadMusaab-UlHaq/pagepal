@@ -10,10 +10,10 @@ import type { DocSummary, NewDoc } from '../types.ts'
 
 type AddFailure = ReadFailure | 'unreachable' | 'notSaved'
 const ADD_FAILURES: Record<AddFailure, string> = {
-  notPdf: "choose a PDF or EPUB file.",
-  tooLarge: `it's larger than ${MAX_PDF_MB} MB. Choose a smaller file.`,
-  password: "it's password-protected. Save a copy without a password and add that.",
-  unreadable: 'choose a readable PDF or DRM-free EPUB with text.',
+  notPdf: "Choose a PDF or EPUB file.",
+  tooLarge: `Choose a file up to ${MAX_PDF_MB} MB.`,
+  password: "Save a copy without password protection and try again.",
+  unreadable: 'Choose a readable PDF or DRM-free EPUB with text.',
   unreachable: UNREACHABLE_MESSAGE,
   notSaved: "PagePal couldn't save it on this laptop. Check there's free space, then try again.",
 }
@@ -157,7 +157,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       setDocs((current) => current && [doc, ...current])
       if (doc.paragraphCount === 0) {
         return {
-          status: `Added “${doc.name}”. PagePal found no readable text in it (it may be a scan), so Text view and your buddy won't work with it. You can still read it.`,
+          status: `Added “${doc.name}”. No text found. You can read the PDF, but Text view and study sessions are unavailable.`,
           doc,
         }
       }
@@ -229,9 +229,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
             <input type="search" value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Search by title" />
           </label>
         )}
-        <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>
-          <ZoomInIcon /> Add book
-        </button>
+        {docs && !empty && (
+          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>
+            <ZoomInIcon /> Add book
+          </button>
+        )}
       </header>
       <input
         ref={inputRef}
@@ -246,7 +248,7 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       />
       <div className="add-result">
         <p role="status" className="status">{status}</p>
-        {added && <button type="button" onClick={() => navigate(readerPath(added.id))}>Open it</button>}
+        {added && <button type="button" onClick={() => navigate(readerPath(added.id))}>Open book</button>}
       </div>
 
       {docs === null ? (
@@ -254,9 +256,9 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       ) : empty ? (
         <section className="empty-shelf">
           <PagePalWelcome />
-          <h2>Your shelf is empty</h2>
-          <p>Drop a PDF or EPUB here or choose one from your laptop.</p>
-          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Choose a PDF or EPUB</button>
+          <h2>Add your first book</h2>
+          <p>Drag a PDF or EPUB here, or browse your files.</p>
+          <button type="button" className="primary" aria-disabled={adding || undefined} onClick={chooseFile}>Choose file</button>
         </section>
       ) : (
         <>
@@ -290,12 +292,12 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
           <p className="visually-hidden" role="status" aria-live="polite">{listStatus}</p>
           {displayed.length === 0 ? (
             <section className="empty-filter">
-              <p>No books match</p>
+              <p>No books found</p>
               <button type="button" onClick={() => {
                 setQuery('')
                 setSortBy('lastRead')
                 setListStatus(`Showing ${fullDocs.length} of ${fullDocs.length} books`)
-              }}>Clear</button>
+              }}>Clear search</button>
             </section>
           ) : (
             <ul className={grid ? 'doc-list shelf-grid' : 'doc-list'}>
@@ -328,13 +330,6 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
                   </button>
                 </li>
               ))}
-              {grid && !query && (
-                <li>
-                  <button type="button" className="add-cover" aria-disabled={adding || undefined} onClick={chooseFile}>
-                    <ZoomInIcon />Add book
-                  </button>
-                </li>
-              )}
             </ul>
           )}
         </>
@@ -348,11 +343,11 @@ export function LibraryScreen({ username }: LibraryScreenProps) {
       >
         <h2 id="remove-dialog-title">Remove “{toRemove?.name}”?</h2>
         <p id="remove-dialog-description">
-          PagePal's copy and your place in it will be deleted from this laptop. Your own file stays where it is, so
-          you can add it again any time. Your past session summaries stay.
+          This removes the book, notes, highlights, bookmarks and reading progress from PagePal.
+          Your original file and past session summaries will stay.
         </p>
         <div className="actions">
-          <button type="button" onClick={() => dialogRef.current?.close()}>Keep it</button>
+          <button type="button" onClick={() => dialogRef.current?.close()}>Cancel</button>
           <button type="button" className="primary" onClick={removeChosen}>Remove</button>
         </div>
       </dialog>
@@ -397,7 +392,7 @@ function ContinueReading({ doc, now }: { doc: DocSummary; now: number }) {
 }
 
 function couldNotAdd(file: string, reason: AddFailure): string {
-  return `Couldn't add “${file}”: ${ADD_FAILURES[reason]}`
+  return `Couldn't add “${file}”. ${ADD_FAILURES[reason]}`
 }
 
 function saveFailure(error: unknown): AddFailure {

@@ -41,7 +41,7 @@ describe('studyingStatusLabel', () => {
                   expect(label).toContain('Face not in view')
                 }
                 if (camera === 'on' && status === 'running' && choice !== 'notAsked' && gaze === 'tooRough' && !faceMissing) {
-                  expect(label).toContain('eyes too rough')
+                  expect(label).toContain('eye calibration needed')
                 }
                 if (camera === 'on' && status === 'running' && choice !== 'notAsked' && gaze === 'on' && !faceMissing) {
                   expect(label).toContain('head and eyes')
@@ -86,6 +86,6 @@ describe('studyingStatusLabel', () => {
         faceMissing: false,
         gaze: 'off',
       }),
-    ).toBe('Paused · Camera off while paused · it will turn on when you resume')
+    ).toBe('Paused · Camera off · will turn on when you resume')
   })
 })

@@ -89,7 +89,9 @@ export function StudyingStatusPill(props: StudyingStatusPillProps) {
         onClick={() => setOpen((wasOpen) => !wasOpen)}
       >
         <span aria-hidden="true">●</span>
-        <span className="studying-status-label">{shortLabel}</span>
+        <span className="studying-status-label">
+          {runningCameraOn ? <><span className="session-elapsed">{props.activeMinutes} min · </span>Camera on</> : shortLabel}
+        </span>
         <DownIcon />
       </button>
       <div hidden={!open} inert={!open} ref={popoverRef} className="studying-pill-popover" role="dialog" aria-label="Camera controls">

@@ -20,7 +20,7 @@ const instructions = {
   Bookmark: 'Hold a V with your index and middle fingers. Fold the others.',
   'Thumbs up': 'Make a fist with your thumb up. Confirm a preview or accept a sample offer.',
   'Thumbs down': 'Make a fist with your thumb down to dismiss or cancel.',
-  Point: 'Extend only your index finger. Hold briefly, then steer the dot.',
+  Point: 'Point with your index finger. Hold briefly, then move the dot.',
   'Pet cat': 'Point at the cat on the sample and stroke sideways across its face.',
   'Zoom in': 'Show two open hands. Pinch both, then move them apart.',
   'Zoom out': 'Start with both hands open and apart. Pinch both, then move together.',
@@ -118,7 +118,7 @@ export function HandPractice({
           <b role="status">{label}</b>
           <span>
             {sample
-              ? sample.count + ' detected · ' + (poseNames[sample.pose] ?? sample.pose)
+              ? sample.count + (sample.count === 1 ? ' hand · ' : ' hands · ') + (poseNames[sample.pose] ?? sample.pose)
               : 'Waiting for camera'}
           </span>
           <span title="Thumb–index gap divided by palm width · Frame delay · Measured / target rate">
@@ -173,7 +173,7 @@ export function HandPractice({
           <div>
             {preview
               ? 'Open your hand, then give a thumbs-up to confirm or thumbs-down to cancel.'
-              : 'Relax with your palm open between signs.'}
+              : 'Open your hand between gestures.'}
           </div>
         </div>
       </div>
