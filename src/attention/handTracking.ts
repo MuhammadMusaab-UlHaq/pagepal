@@ -17,12 +17,11 @@ const NORMAL_HZ = 12
 const LOW_HZ = 8
 const FRAME_WIDTH = 480
 
-export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'pair' | 'release' | 'lag'
+export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'pair' | 'lag'
 export interface Feedback {
   count: number
   pose: string
   progress: number
-  pinch: number | null
   delay: number
   rate: number
   actualHz: number | null
@@ -33,11 +32,13 @@ export function trackHands(
   status: (state: HandStatus) => void,
   feedback: (frame: Feedback) => void,
   gesture: (command: HandCommand) => void,
+  thumbTarget: () => string | undefined,
   action: (command: HandAction | null) => void,
 ) {
   if (import.meta.env.DEV) resetHandDebug('loading')
   const intent = new HandIntent()
   let gestures = new HandCommands()
+  let target: string | undefined
   const events = new AbortController()
   let worker: Worker
   try {
@@ -70,14 +71,13 @@ export function trackHands(
     if (busy && now - lastSent > WORK_TIMEOUT_MS) fail('failed')
     else if (
       ready &&
-      now - lastResult > (intent.state === 'drag' || intent.state === 'pinch' ? STALE_MS : POSE_GAP_MS) &&
+      now - lastResult > POSE_GAP_MS &&
       lastResult !== -Infinity
     ) {
       // A slow frame can still be in flight. Invalidating it here would starve the next result.
       intent.reset()
       gestures = new HandCommands()
       gesture({ kind: 'clear' })
-      action(null)
       lastResult = -Infinity
       publish('lag')
     }
@@ -90,7 +90,8 @@ export function trackHands(
   }
   function reset(keepPreview = false) {
     if (import.meta.env.DEV && handDebug) {
-      handDebug.latencyMs = handDebug.pinch = null
+      handDebug.latencyMs = null
+      handDebug.pose = ''
       handDebug.count = 0
     }
     if (!keepPreview) drawHandFrame()
@@ -213,68 +214,44 @@ export function trackHands(
     if (gated()) return reset()
     const delay = performance.now() - data.at
     if (delay > STALE_MS) {
-      intent.reset()
-      gestures = new HandCommands()
-      action(null)
-      gesture({ kind: 'clear' })
+      intent.frame(null, data.at)
+      if (gestures.frame(null, data.at)) gesture({ kind: 'clear' })
       publish('lag')
       return
     }
     recentFrames = recentFrames.filter((at) => data.at - at <= 1500)
     recentFrames.push(data.at)
     lastResult = performance.now()
-    const before = intent.state
     const command = intent.frame(data.hand, data.at)
-    if (before === 'drag' && intent.state !== 'drag') action(null)
-    if (import.meta.env.DEV) {
-      if (handDebug && before !== 'drag' && intent.state === 'drag') {
-        handDebug.movedPx = 0
-        handDebug.lastAction = ''
-      }
-      reportHand(data.hand, data.count, performance.now() - data.at, command)
+    const nextTarget = thumbTarget()
+    if (target !== nextTarget || data.count > 1 || command) {
+      gestures = new HandCommands()
+      target = nextTarget
+      gesture({ kind: 'clear' })
     }
-    const other = gestures.frame(data.extra, intent.state, data.at)
-    if (other?.kind === 'hold') intent.finishHold()
-    const pair = data.extra?.pair
-    publish(
-      pair
-        ? 'pair'
-        : !data.hand
-          ? 'waiting'
-          : gestures.needsRelease && intent.state === 'ready'
-            ? 'release'
-            : intent.state,
-    )
-    if (gestures.candidate || data.at - lastFeedback >= 150 || command || (other && other.kind !== 'clear')) {
+    const other = target && !command ? gestures.frame(data.extra, data.at) : undefined
+    const pose = data.count > 1 ? 'Show one hand'
+      : gestures.candidate ? 'Thumbs ' + gestures.candidate
+      : data.hand?.open ? 'Open palm' : data.hand ? 'Relaxed' : data.count ? 'Move closer' : 'No hand'
+    publish(data.count > 1 ? 'pair' : data.hand ? intent.state : 'waiting')
+    if (import.meta.env.DEV && handDebug) {
+      reportHand(data.hand, data.count, delay, command)
+      handDebug.pose = pose
+      if (other && other.kind !== 'clear') handDebug.lastAction = 'Thumbs ' + other.kind
+    }
+    if (gestures.candidate || data.at - lastFeedback >= 100 || command || other) {
       lastFeedback = data.at
       feedback({
         count: data.count,
         progress: gestures.progress,
+        pose,
         delay: Math.round(delay),
         rate: sampleHz,
-        actualHz:
-          recentFrames.length < 3
-            ? null
-            : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0])),
-        pinch: data.hand?.pinch ?? null,
-        pose: pair
-          ? pair.pinched
-            ? 'Both pinched'
-            : pair.released
-              ? 'Both open'
-              : 'Two hands'
-          : (gestures.candidate ??
-            (data.hand?.open ? 'Open palm' : data.hand ? 'Relaxed' : data.count ? 'Move closer' : 'No hand')),
+        actualHz: recentFrames.length < 3 ? null
+          : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0])),
       })
     }
-    if (other) {
-      if (import.meta.env.DEV && handDebug && other.kind !== 'clear') {
-        handDebug.lastAction =
-          other.kind === 'zoom' ? (other.direction > 0 ? 'Zoom in' : 'Zoom out') : other.kind
-        handDebug.movedPx = 0
-      }
-      gesture(other)
-    }
+    if (other) gesture(other)
     if (command) action(command)
   }
   function stop() {
@@ -284,6 +261,7 @@ export function trackHands(
     clearInterval(watchdog)
     drawHandFrame()
     worker.terminate()
+    gesture({ kind: 'clear' })
     action(null)
   }
   function fail(reason: 'failed') {

@@ -3,12 +3,12 @@ import { handDebug, resetHandDebug } from '../attention/handDiag.ts'
 import { trackHands, type HandStatus } from '../attention/handTracking.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 import { stopSpeaking } from '../voice/speech.ts'
-import { useHandActions, type HandActions } from './useHandActions.tsx'
+import { createPortal } from 'react-dom'
 import { HandPractice, type PracticeHandle } from './HandPractice.tsx'
 import './HandControls.css'
 
 interface Props {
-  actions: HandActions
+  actions: { offer?: { id: string }; respond: (yes: boolean) => void }
   viewport: RefObject<HTMLDivElement | null>
   blocked: boolean
   turn?: (direction: 1 | -1) => number
@@ -16,16 +16,12 @@ interface Props {
 
 const labels: Record<HandStatus, string> = {
   loading: 'Starting gesture tracking…',
-  waiting: 'Show one relaxed hand',
-  neutral: 'Hold still briefly',
+  waiting: 'Hold one hand steady',
   ready: 'Ready for gestures',
-  pinch: 'Pinched · move up or down',
-  drag: 'Scrolling',
   rest: 'Page turn · relax your hand',
   blocked: 'Gestures paused',
   failed: 'Hand tracking unavailable. Try again or use the keyboard.',
-  pair: 'Pinch with both hands to zoom',
-  release: 'Open your palm between signs',
+  pair: 'Show one hand at a time',
   lag: 'Waiting for a fresh frame',
 }
 
@@ -42,9 +38,15 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
     latestTurn.current = turn
   }, [turn])
   const failed = status === 'failed'
-  const { gesture, ui } = useHandActions(actions, mode === 'live' && !blocked && !failed, viewport)
-
-  const handleGesture = useEffectEvent(gesture)
+  const [hold, setHold] = useState<{ id: string; pose: string; value: number } | null>(null)
+  const offerId = actions.offer?.id
+  const thumbTarget = useEffectEvent(() => mode === 'practice' ? 'practice' : offerId)
+  const respond = useEffectEvent((yes: boolean) => {
+    if (mode === 'live' && offerId) actions.respond(yes)
+  })
+  const progressTarget = mode === 'live' && !blocked && hold && hold.id === offerId
+    ? document.querySelector(hold.pose === 'Thumbs up' ? '[data-thumb="up"]' : '[data-thumb="down"]')
+    : null
 
   useLayoutEffect(() => {
     const panel = dialog.current!
@@ -62,8 +64,6 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
     let target = reader
     let raf = 0
     let remaining = 0
-    let last = 0
-    let turning = false
     let started = 0
     let distance = 0
     const unavailable = () =>
@@ -75,7 +75,6 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
       cancelAnimationFrame(raf)
       raf = 0
       remaining = 0
-      turning = false
     }
     function scroll(delta: number) {
       const before = target.scrollTop
@@ -90,13 +89,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
         !document.hasFocus()
       )
         return cancel()
-      const dt = Math.min(40, Math.max(1, now - last))
-      last = now
-      // Ease between camera samples without carrying momentum after release.
-      const cap = (target.clientHeight * dt) / 1000
-      const step = turning
-        ? remaining - distance * Math.pow(1 - Math.min(1, (now - started) / 340), 3)
-        : Math.sign(remaining) * Math.min(cap, Math.abs(remaining) * (1 - Math.exp(-dt / 42)))
+      const step = remaining - distance * Math.pow(1 - Math.min(1, (now - started) / 280), 3)
       scroll(step)
       remaining -= step
       if (Math.abs(remaining) < 0.75) cancel()
@@ -109,39 +102,37 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
       if (practice && !sample) return
       if (practice) practiceRef.current?.recognize(command)
       target = practice ? sample! : reader!
-      if (!practice) stopSpeaking('reader-narration')
-      if ('turn' in command) {
-        cancel()
-        distance =
-          !practice && latestTurn.current
-            ? latestTurn.current(command.turn)
-            : command.turn * target.clientHeight * 0.85
-        if (!distance) return
-        turning = true
-        started = performance.now()
-        remaining = distance
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          scroll(remaining)
-          return cancel()
-        }
-      } else {
-        if (turning || remaining * command.drag < 0) cancel()
-        const height = target.clientHeight
-        remaining = Math.max(-height * 0.15, Math.min(height * 0.15, remaining + command.drag * height))
+      if (!practice) {
+        stopSpeaking('reader-narration')
+        respond(false)
       }
-      if (!raf) {
-        last = performance.now()
-        raf = requestAnimationFrame(glide)
+      cancel()
+      distance = !practice && latestTurn.current
+        ? latestTurn.current(command.turn)
+        : command.turn * target.clientHeight * 0.85
+      if (!distance) return
+      started = performance.now()
+      remaining = distance
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        scroll(distance)
+        return cancel()
       }
+      raf = requestAnimationFrame(glide)
     }
     return trackHands(
       unavailable,
       setStatus,
-      (frame) => practiceRef.current?.feedback(frame),
-      (command) => {
-        if (dialog.current?.open) practiceRef.current?.recognize(command)
-        else handleGesture(command)
+      (frame) => {
+        if (dialog.current?.open) return practiceRef.current?.feedback(frame)
+        const id = thumbTarget()
+        if (id) setHold(frame.progress > 0 ? { id, pose: frame.pose, value: frame.progress } : null)
       },
+      (command) => {
+        if (dialog.current?.open) return practiceRef.current?.recognize(command)
+        setHold(null)
+        if (command.kind !== 'clear') respond(command.kind === 'up')
+      },
+      () => thumbTarget(),
       move,
     )
   }, [enabled, viewport, blocked, retry])
@@ -193,12 +184,15 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
           Practice
         </button>
       )}
-      {ui}
+      {progressTarget && hold && createPortal(
+        <progress className="thumb-progress" aria-label={hold.pose} value={hold.value} max={1} />,
+        progressTarget,
+      )}
       {live && (
         <span
           className="hand-feedback"
           role="status"
-          data-visible={failed || status === 'drag' || status === 'rest' || status === 'loading'}
+          data-visible={failed || status === 'rest' || status === 'loading'}
         >
           {label}
         </span>

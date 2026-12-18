@@ -81,6 +81,8 @@ export function StudyCat({ status, help }: StudyCatProps) {
         <path id="cat-face" d="M75 91Q79 55 110 38L104 36L122 32L117 28L145 29L141 25L156 28L164 22L163 27L180 24L177 28L199 29L195 32Q233 40 245 92L249 87L248 103L254 100L248 115L254 114Q243 132 224 137L230 138L205 145L208 148Q187 146 169 154L160 152L151 155L129 149L115 149L119 145L91 139L97 137Q78 133 66 114L73 116L66 101L72 103L71 87Z" />
       </defs>
 
+      <ellipse cx="160" cy="184" rx="151" ry="18" fill="#f6dcb6" stroke="#b68e66" />
+      <ellipse cx="160" cy="184" rx="143" ry="15" fill="none" stroke="#d5ab80" strokeDasharray="4 3" />
       <ellipse cx="160" cy="186" rx="129" ry="13" fill="#483451" opacity=".2" stroke="none" />
       <g fill="#ffcf75" stroke="none">
         <use href="#cat-star" x="48" y="76" /><use href="#cat-star" x="277" y="108" />
@@ -92,6 +94,8 @@ export function StudyCat({ status, help }: StudyCatProps) {
       </g>
       <path fill="url(#cat-fur)" d="M89 169Q87 147 103 133L98 134L112 111H208L222 134L217 133Q233 147 231 169Z" />
       <path fill="url(#cat-collar)" stroke="#14233d" d="M109 113Q159 127 210 112L207 134Q156 149 113 135Z" />
+      <path fill="#456d89" stroke="#233e59" d="M196 121Q195 143 214 162L229 153Q208 140 209 116Z" />
+      <path stroke="#ffddb0" d="M211 156L224 149" />
       {[123, 142, 179, 198].map(x => (
         <use key={x} href="#cat-print" transform={`translate(${x} ${x < 130 || x > 190 ? 129 : 132}) rotate(${x < 160 ? 18 : -18})`} />
       ))}

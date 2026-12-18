@@ -5,7 +5,7 @@ import type { HandStatus } from './handTracking.ts'
 export interface HandDebug {
   status: HandStatus
   count: number
-  pinch: number | null
+  pose: string
   palmOpen: boolean
   latencyMs: number | null
   lastAction: string
@@ -19,7 +19,7 @@ export function resetHandDebug(status?: HandStatus) {
     ? {
         status,
         count: 0,
-        pinch: null,
+        pose: '',
         palmOpen: false,
         latencyMs: null,
         lastAction: '',
@@ -31,19 +31,11 @@ export function resetHandDebug(status?: HandStatus) {
 export function reportHand(hand: Hand | null, count: number, latencyMs: number, command?: HandAction) {
   if (!handDebug) return
   handDebug.count = count
-  handDebug.pinch = hand?.pinch ?? null
   handDebug.palmOpen = hand?.open ?? false
   handDebug.latencyMs = Math.round(latencyMs)
   if (command) {
-    const action =
-      'turn' in command
-        ? command.turn === 1
-          ? 'Swipe left'
-          : 'Swipe right'
-        : command.drag > 0
-          ? 'Drag up'
-          : 'Drag down'
-    if ('turn' in command || action !== handDebug.lastAction) handDebug.movedPx = 0
+    const action = command.turn === 1 ? 'Swipe left' : 'Swipe right'
+    handDebug.movedPx = 0
     handDebug.lastAction = action
   }
 }

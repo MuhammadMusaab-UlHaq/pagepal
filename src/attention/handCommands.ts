@@ -1,143 +1,58 @@
-import { OneEuroFilter2D } from './oneEuro.ts'
-import { PINCH_ENTER, PINCH_RELEASE, POSE_GAP_MS, type HandState } from './handIntent.ts'
+import { POSE_GAP_MS, STALE_MS } from './handIntent.ts'
 
 type Point = { x: number; y: number }
-type Sign = 'up' | 'down' | 'victory' | 'point' | 'hold'
-export type HandCommand =
-  { kind: Sign; point: Point } | { kind: 'zoom'; direction: 1 | -1 } | { kind: 'clear' }
+export type Thumb = 'up' | 'down'
 export interface Features {
-  sign: Sign | null
-  point: Point
-  pair?: { gap: number; released: boolean; pinched: boolean; stillPinched?: boolean }
+  sign: Thumb | null
+  side: string
+  center: Point
 }
+export type HandCommand = { kind: Thumb } | { kind: 'clear' }
+const HOLD_MS = 450
+const MAX_RETURN_DISTANCE = 0.19
 
-export function features(hands: Point[][], width: number, height: number): Features | null {
-  if (!hands.length) return null
-  const dist = (a: Point, b: Point) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height)
-  const palm = (p: Point[]) => dist(p[5], p[17])
-  if (hands.some((p) => palm(p) < 22)) return null
-  const p = hands[0]
-  const point = { x: 1 - p[8].x, y: p[8].y }
-  if (hands.length === 2) {
-    const ratios = hands.map((h) => dist(h[4], h[8]) / palm(h))
-    return {
-      point,
-      sign: null,
-      pair: {
-        gap: dist(p[8], hands[1][8]) / width,
-        released: ratios.every((r) => r > PINCH_RELEASE),
-        pinched: ratios.every((r) => r <= PINCH_ENTER),
-        stillPinched: ratios.every((r) => r < PINCH_RELEASE),
-      },
-    }
-  }
-  const [index, middle, ring, little] = [8, 12, 16, 20].map(
-    (i) => dist(p[i], p[0]) > dist(p[i - 2], p[0]) + palm(p) * 0.23,
-  )
-  let sign: Sign | null = null
-  if (!ring && !little) {
-    if (index) sign = middle ? 'victory' : 'point'
-    else if (
-      !middle &&
-      Math.abs(p[4].y - p[2].y) * height > palm(p) * 0.55 &&
-      Math.abs(p[4].x - p[2].x) * width < Math.abs(p[4].y - p[2].y) * height * 0.75
-    )
-      sign = p[4].y < p[2].y ? 'up' : 'down'
-  }
-  return { point, sign }
+export function features(p: Point[], width: number, height: number, side: string): Features {
+  const dist = (a: number, b: number) =>
+    Math.hypot((p[a].x - p[b].x) * width, (p[a].y - p[b].y) * height)
+  const palm = dist(5, 17)
+  const folded = [8, 12, 16, 20].every(i => dist(i, 0) <= dist(i - 2, 0) + palm * 0.23)
+  const dy = (p[4].y - p[2].y) * height
+  const vertical = Math.abs(dy) > palm * 0.55 && Math.abs(p[4].x - p[2].x) * width < Math.abs(dy) * 0.75
+  return { side, center: p[9], sign: folded && vertical ? (dy < 0 ? 'up' : 'down') : null }
 }
-
-const SIGN_MS = 350
-const HOLD_MS = 500
-const HOLD_DRIFT = 0.075
-const RELEASE_MS = 200
-const ZOOM_STEP = 0.085
 
 export class HandCommands {
-  private readonly cursor = new OneEuroFilter2D({ minCutoff: 1.2, beta: 7, medianWindow: 1 })
-  private sign: Sign | null = null
-  private since = 0
-  private locked = true
-  private last = -Infinity
-  private origin: Point | null = null
-  private gap: number | null = null
-  private armed = false
-  private zoomAt = 0
-  private neutralAt: number | null = null
+  candidate: Thumb | null = null
+  progress = 0
+  private lastSeen = -Infinity
+  private previous: Features | null = null
+  private missing = false
+  private locked = false
 
-  get progress() {
-    if (!this.sign) return 0
-    return Math.min(1, (this.last - this.since) / (this.sign === 'hold' ? HOLD_MS : SIGN_MS))
-  }
-
-  get needsRelease() {
-    return this.locked
-  }
-
-  get candidate() {
-    return this.sign
-  }
-
-  frame(f: Features | null, state: HandState, at: number): HandCommand | undefined {
-    if (!f || at - this.last > POSE_GAP_MS) {
-      this.locked = true
-      this.neutralAt = null
-      this.sign = null
-      this.armed = false
-      this.gap = null
+  frame(f: Features | null, at: number): HandCommand | undefined {
+    const gap = at - this.lastSeen
+    const previous = this.previous
+    if (!f && gap <= POSE_GAP_MS) {
+      this.missing = true
+      return
     }
-    this.last = at
-    if (!f) return { kind: 'clear' }
-    if (f.pair) {
-      this.locked = true
-      this.neutralAt = null
-      this.sign = null
-      if (f.pair.released) {
-        this.armed = true
-        this.gap = null
-      }
-      if (!this.armed || !(f.pair.pinched || (this.gap !== null && f.pair.stillPinched))) {
-        this.gap = null
-        return { kind: 'clear' }
-      }
-      this.gap ??= f.pair.gap
-      const change = f.pair.gap - this.gap
-      if (Math.abs(change) < ZOOM_STEP || at - this.zoomAt < 350) return
-      this.zoomAt = at
-      this.gap = f.pair.gap
-      return { kind: 'zoom', direction: change > 0 ? 1 : -1 }
-    }
-    this.gap = null
-    this.armed = false
-    const sign = state === 'pinch' ? 'hold' : state === 'ready' ? f.sign : null
-    if (!sign) {
-      this.sign = null
-      if (!f.sign && (state === 'ready' || state === 'neutral')) {
-        this.neutralAt ??= at
-        if (at - this.neutralAt >= RELEASE_MS) this.locked = false
-      } else this.neutralAt = null
+    const same = f && previous && f.side === previous.side && f.sign === previous.sign &&
+      gap <= POSE_GAP_MS && Math.hypot(f.center.x - previous.center.x, f.center.y - previous.center.y) < MAX_RETURN_DISTANCE
+    this.previous = f
+    this.lastSeen = at
+    if (!same) this.progress = 0
+    this.candidate = f?.sign ?? null
+    if (!this.candidate) {
+      this.locked = false
       return { kind: 'clear' }
     }
-    this.neutralAt = null
     if (this.locked) return
-    if (sign !== this.sign) {
-      this.sign = sign
-      this.since = at
-      this.origin = f.point
-      this.cursor.reset()
-    }
-    if (
-      sign === 'hold' &&
-      this.origin &&
-      Math.hypot(f.point.x - this.origin.x, f.point.y - this.origin.y) > HOLD_DRIFT
-    ) {
-      this.locked = true
-      this.sign = null
-      return { kind: 'clear' }
-    }
-    const point = sign === 'point' ? this.cursor.filter(at, f.point.x, f.point.y) : f.point
+    // The first frame after a dropout verifies the hand but earns no hold time.
+    if (same && !this.missing && gap > 0 && gap < STALE_MS)
+      this.progress = Math.min(1, this.progress + gap / HOLD_MS)
+    this.missing = false
     if (this.progress < 1) return
-    if (sign !== 'point') this.locked = true
-    return { kind: sign, point }
+    this.locked = true
+    return { kind: this.candidate }
   }
 }

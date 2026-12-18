@@ -119,40 +119,15 @@ dialog.hand-practice {
   background: #101820;
   border-radius: 12px;
 }
-.hand-confirm {
-  position: fixed;
-  z-index: 12;
-  bottom: 5rem;
-  left: 50%;
-  translate: -50% 0;
-  width: min(26rem, 85vw);
-  padding: 1rem;
-  border-radius: 1rem;
-  background: var(--surface);
-  box-shadow: var(--lift);
-  overflow-wrap: anywhere;
+.offer-actions button:has(.thumb-progress) {
+  position: relative;
 }
-.hand-confirm p {
-  margin: 0.6rem 0;
-}
-.hand-confirm button + button {
-  margin-left: 0.6rem;
-}
-.hand-cursor,
-.hand-outline {
-  position: fixed;
-  pointer-events: none;
-  z-index: 10;
-  border: 3px solid var(--accent);
-  border-radius: 0.5rem;
-}
-.hand-cursor {
-  width: 20px;
-  height: 20px;
-  translate: -50% -50%;
-  background: #fffa;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px white;
+.thumb-progress {
+  position: absolute;
+  inset: auto 12% 0;
+  width: 76%;
+  height: 4px;
+  accent-color: var(--accent);
 }
 
 .practice-grid {
@@ -187,7 +162,7 @@ dialog.hand-practice {
 .practice-stage {
   position: relative;
   display: grid;
-  grid-template-columns: 70% 30%;
+  grid-template-columns: 100%;
   background: var(--tonal);
   border-radius: 1rem;
   overflow: hidden;
@@ -198,18 +173,6 @@ dialog.hand-practice {
 }
 .practice-stage .hand-sample div {
   height: 2.5rem;
-}
-.practice-cat {
-  display: grid;
-  place-content: center;
-  text-align: center;
-  font-size: 0.85rem;
-}
-.practice-cat span {
-  font-size: 2.5rem;
-}
-.practice-stage .hand-cursor {
-  position: absolute;
 }
 .practice-heading {
   display: flex;

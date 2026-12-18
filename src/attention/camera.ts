@@ -44,10 +44,6 @@ let loading: Promise<WebcamETLight> | null = null
 let activeTracker: WebcamETLight | null = null
 let lastRun: Promise<void> = Promise.resolve()
 let stream: MediaStream | null = null
-let lastTarget: {id:string; at:number} | null = null
-export function handGazeTarget() {
-  return gazeOn && lastTarget && performance.now()-lastTarget.at < 180 ? lastTarget.id : null
-}
 type FrameConsumer = (video: HTMLVideoElement, fps: number) => void
 let onHandFrame: FrameConsumer | null = null
 
@@ -116,7 +112,6 @@ export function restartPoseBaseline(): void {
 
 export function forgetPose(): void {
   poseTracker?.forgetPose()
-  lastTarget = null
   gazeTracker?.reset()
   smoother.reset()
   blinkGuard.reset()
@@ -145,7 +140,6 @@ export function showCameraCheck(video: HTMLVideoElement, onChange: (state: Camer
 
 export function setGazeOn(on: boolean): void {
   gazeOn = on
-  lastTarget = null
   gazeTracker?.reset()
   smoother.reset()
   blinkGuard.reset()
@@ -398,7 +392,6 @@ async function run(
 
   // The old paragraph can still win the vote after scrolling or resizing the page.
   function clearReadingTarget() {
-    lastTarget = null
     gaze.reset()
   }
   window.addEventListener('resize', clearReadingTarget, { signal: listeners.signal })
@@ -516,8 +509,6 @@ async function run(
         if (gazeOn && (pred !== null || skipReason === 'noFace')) {
           const hit = pred ? locateGaze(pred, locate) : null
           const gazeSignal = gaze.frame(now, hit)
-          lastTarget = hit?.paragraphId && hit.paragraphId === gaze.currentParagraphId
-            ? {id:hit.paragraphId, at:performance.now()} : null
           if (gazeSignal) onSignal(gazeSignal)
         }
       }
@@ -555,7 +546,6 @@ async function run(
   video.srcObject = null
   stream = null
   correction = { x: 0, y: 0 }
-  lastTarget = null
   holdingPoses = false
   dot?.finish(false)
   cancelMeasure?.()

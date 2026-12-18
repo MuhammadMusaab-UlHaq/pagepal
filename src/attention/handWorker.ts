@@ -26,7 +26,7 @@ async function load() {
               result.handedness[0][0].categoryName,
             )
           : null
-      const extra = features(result.landmarks, bitmap.width, bitmap.height)
+      const extra = hand ? features(result.landmarks[0], bitmap.width, bitmap.height, hand.side) : null
       const message = { hand, at, generation, count: result.landmarks.length, extra }
       if (data.preview) {
         self.postMessage({ ...message, frame: { bitmap, points: result.landmarks } }, { transfer: [bitmap] })

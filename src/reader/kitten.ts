@@ -224,19 +224,36 @@ function sculptHead(head: T.Group) {
 }
 
 export function createKitten(scene: T.Scene) {
-  const shadow = mesh(
-    scene,
-    new T.PlaneGeometry(5.25, 0.585),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      vertexShader:
-        'varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-      fragmentShader:
-        'varying vec2 v; void main(){gl_FragColor=vec4(.046,.029,.06,.42*(1.-smoothstep(.16,.5,length(v-.5))));}',
-    }),
-  )
-  shadow.position.set(0.74, -0.036, 0.4)
+  const rug = joint(scene, 0.68, -0.048, 0)
+  rug.scale.set(2.74, 1, 2.12)
+  const wool = mesh(rug, new T.CylinderGeometry(1, 0.99, 0.092, 96), new T.MeshLambertMaterial({ color: 0xe2bd94 }))
+  groom(wool, 8500, 0.029, 0xffe5bb)
+  for (const radius of [0.88, 0.96]) {
+    const braid = mesh(rug, new T.TorusGeometry(radius, 0.021, 8, 100), new T.MeshLambertMaterial({ color: 0xffe4bf }))
+    braid.rotation.x = Math.PI / 2
+    braid.position.y = 0.051
+  }
+  const shadow = mesh(rug, new T.CircleGeometry(0.93, 72), new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 p;
+      void main() {
+        p = position.xy * vec2(2.74, -2.12) + vec2(0.68, 0.);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 p;
+      void main() {
+        float paw = length((vec2(abs(p.x), p.y) - vec2(.49, .95)) / vec2(.59, 1.));
+        float tail = length((p - vec2(2., .93)) / vec2(1.27, .64));
+        float body = length((p - vec2(.84, -.25)) / vec2(2.27, 1.67));
+        float shade = 1. - smoothstep(.24, 1., min(body, min(paw, tail)));
+        gl_FragColor = vec4(.19, .11, .08, .55 * shade);
+      }`,
+  }))
+  shadow.rotation.x = -Math.PI / 2
+  shadow.position.y = 0.065
   // A single surface runs from the ruff to the haunch. Flatten the underside against the floor.
   const body = mesh(scene, new T.SphereGeometry(1, 80, 56), new T.MeshLambertMaterial({ vertexColors: true }))
   const torso = body.geometry.attributes.position
@@ -273,7 +290,7 @@ export function createKitten(scene: T.Scene) {
   )
   groom(curl, 5800, 0.12)
   groom(oval(tail, ivory, -1.27, 0.053, 1.47, 0.25, 0.235, 0.24), 1400, 0.095)
-  for (const s of sides) {
+  const paws = sides.map((s) => {
     const paw = joint(scene, s * 0.478, 0.312, 0.813)
     paw.rotation.y = s * 0.116
     const foot = mesh(paw, new T.SphereGeometry(1, 80, 36), new T.MeshLambertMaterial({ color: ivory }))
@@ -290,22 +307,30 @@ export function createKitten(scene: T.Scene) {
     }
     foot.geometry.computeVertexNormals()
     groom(foot, 2700, 0.062)
+    return paw
+  })
+  const scarf = joint(scene, 0, 0.94, 0.13)
+  scarf.rotation.x = 0.13
+  for (const row of [-1, 1]) {
+    const knit = mesh(scarf, new T.TorusGeometry(0.91, 0.147, 16, 320), new T.MeshLambertMaterial({ color: row > 0 ? 0x537896 : 0x335674 }))
+    const stitches = knit.geometry.attributes.position
+    for (let i = 0; i < stitches.count; i++) {
+      const x = stitches.getX(i)
+      const y = stitches.getY(i)
+      const rib = 1 + 0.012 * Math.cos(80 * Math.atan2(y, x) + row * stitches.getZ(i) * 8)
+      stitches.setXYZ(i, x * rib, y * rib, stitches.getZ(i))
+    }
+    knit.geometry.computeVertexNormals()
+    knit.rotation.x = Math.PI / 2
+    knit.position.y = row * 0.091
+    groom(knit, 1900, 0.027, 0x7597ad)
   }
-  const collar = mesh(
-    scene,
-    new T.TorusGeometry(0.87, 0.136, 16, 64),
-    new T.MeshPhongMaterial({ color: 0x163f77 }),
-  )
-  collar.position.set(0, 0.96, 0.13)
-  collar.rotation.x = Math.PI / 2 + 0.14
-  for (const i of [-2, -1, 1, 2]) {
-    const mark = joint(scene, 0, 0.96, 0.13)
-    mark.rotation.order = 'XYZ'
-    mark.rotation.set(0.14, i * 0.39, 0)
-    oval(mark, 0xc5d6e8, 0, -0.025, 1.003, 0.055, 0.038, 0.009)
-    for (const j of [-1, 0, 1])
-      oval(mark, 0xc5d6e8, j * 0.047, 0.047 - 0.019 * Math.abs(j), 0.999, 0.017, 0.023, 0.009)
-  }
+  const end = joint(scarf, 0.74, 0.058, 0.87)
+  end.rotation.z = 0.52
+  end.rotation.x = -0.54
+  oval(end, 0x416988, 0, -0.27, 0, 0.178, 0.42, 0.119)
+  oval(end, 0xffddb0, 0, -0.51, 0, 0.16, 0.041, 0.112)
+  for (let i = -2; i <= 2; i++) oval(end, 0x547895, i * 0.062, -0.68, 0, 0.034, 0.108, 0.049)
   const bell = joint(scene, 0, 0.85, 1.146)
   mesh(bell, new T.TorusGeometry(0.076, 0.017, 8, 24), new T.MeshPhongMaterial({ color: 0xeac68a }))
   const charm = oval(bell, 0xde417e, 0, -0.192, 0.038, 0.158, 0.158, 0.158)
@@ -343,5 +368,8 @@ export function createKitten(scene: T.Scene) {
   for (let i = 0; i < n.count; i++) n.setX(i, n.getX(i) * (1 + 0.53 * n.getY(i)))
   for (const s of sides) oval(head, 0x963947, s * 0.079, -0.237, 1.283, 0.025, 0.015, 0.012)
   curve(head, 0x894b54, 0.01, [0, -0.284, 1.27], [0, -0.316, 1.247], [0, -0.36, 1.223])
-  return { head, body, eyes, ears, tail, bell }
+  const mouth = joint(head, 0, -0.401, 1.207)
+  oval(mouth, 0x662c3b, 0, -0.11, 0, 0.125, 0.155, 0.037)
+  oval(mouth, 0xe98792, 0, -0.196, 0.024, 0.089, 0.054, 0.021)
+  return { head, body, eyes, ears, tail, bell, mouth, paws, scarf }
 }

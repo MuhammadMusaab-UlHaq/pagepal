@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { handDebug } from '../attention/handDiag.ts'
-import { PINCH_ENTER, PINCH_RELEASE } from '../attention/handIntent.ts'
 import type { GazeDiagnostics } from '../attention/gazeDiag.ts'
 import * as session from '../attention/session.ts'
 import { REREAD_COUNT } from '../attention/thresholds.ts'
@@ -155,23 +154,19 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
   function hint() {
     if (snap.status !== 'running') return 'Start or resume a session with the camera on.'
     if (snap.camera !== 'on') return 'Turn the camera on and finish the camera check.'
-    if (!data) return 'Choose Hands in the top bar to practice. Eye calibration is optional.'
+    if (!data) return 'Choose Gestures in the top bar to practice. Eye calibration is optional.'
     switch (data.status) {
       case 'loading': return 'Loading the local hand model…'
       case 'failed': return 'Tracking failed. Close hand controls and try again.'
       case 'lag': return 'Waiting for a fresh camera frame.'
-      case 'pair': return 'Open both hands, pinch both and spread or bring them together.'
-      case 'release': return 'Open your hand briefly before the next sign.'
+      case 'pair': return 'Show one hand at a time.'
       case 'blocked': return 'Return to the reader and close menus or text fields.'
       case 'waiting':
-        if (data.count > 1) return 'Two hands detected. Pinch both to zoom a PDF.'
-        if (data.pinch !== null) return 'Release your pinch to get ready.'
+        if (data.pose === 'Open palm') return 'Steady your palm briefly, then swipe.'
+        if (data.pose.startsWith('Thumbs')) return 'Hold your thumb steady.'
         if (data.count === 1) return 'Move closer and face your palm toward the camera.'
         return data.latencyMs === null ? 'Waiting for camera frames…' : 'No hand detected. Raise one hand into view.'
-      case 'neutral': return 'Hold your hand still briefly.'
-      case 'ready': return 'Pinch and pull up, or swipe left with an open hand.'
-      case 'pinch': return 'Pinch detected. Move vertically to start scrolling.'
-      case 'drag': return 'Scrolling. Release your pinch to stop.'
+      case 'ready': return 'Swipe left or right with an open palm.'
       case 'rest': return 'Turn detected. Relax briefly before the next swipe.'
     }
   }
@@ -182,8 +177,7 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
       <div>{hint()}</div>
       {data && <>
         {!practice && <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />}
-        <div>Detected <b>{data.count}</b> · Palm <b>{data.pinch === null ? '–' : data.palmOpen ? 'open' : 'relaxed'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
-        <div>Pinch <b>{data.pinch?.toFixed(2) ?? '–'}</b> · Close ≤ {PINCH_ENTER.toFixed(2)} · Release ≥ {PINCH_RELEASE}</div>
+        <div>Detected <b>{data.count}</b> · Pose <b>{data.pose || '–'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
         <div>Last action <b>{data.lastAction || '–'}</b> · Moved <b>{Math.abs(Math.round(data.movedPx))} px</b></div>
       </>}
     </section>

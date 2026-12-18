@@ -9,8 +9,8 @@ export function mountKitten(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
   const scene = new T.Scene()
   const camera = new T.OrthographicCamera(-3, 3, 3.8, -0.2, 0.1, 50)
-  camera.position.set(0.68, 1.2, 14)
-  camera.rotation.x = -0.086
+  camera.position.set(0.68, 2.1, 14)
+  camera.rotation.x = -0.15
   scene.add(new T.HemisphereLight(0xfff8f2, 0xd6dafe, 1.53))
   const key = new T.DirectionalLight(0xfff4e9, 1.66)
   key.position.set(-4, 7, 4)
@@ -46,9 +46,16 @@ export function mountKitten(canvas: HTMLCanvasElement) {
           : sleepy
             ? 0.11
             : 0
-    const { head, body, eyes, ears, tail, bell } = cat
-    head.position.y = damp(head.position.y, (sleepy ? 1.65 : 2) + breath * 0.021 - nod * 0.043, 6, dt)
-    head.rotation.x = damp(head.rotation.x, pitch + listen * 0.048 + 0.012 * breath + nod * 0.137, 7, dt)
+    const { head, body, eyes, ears, tail, bell, mouth, paws, scarf } = cat
+    const yawn = sleepy ? pulse((age - 1.16) * 2.2) : 0
+    mouth.scale.y = damp(mouth.scale.y, yawn, 12, dt)
+    mouth.visible = mouth.scale.y > 0.04
+    paws.forEach((paw, i) => {
+      const stretch = sleepy ? pulse((age - 1.35 - i * 0.14) * 1.52) : 0
+      paw.position.z = damp(paw.position.z, 0.813 + stretch * 0.22, 9, dt)
+    })
+    head.position.y = damp(head.position.y, (sleepy ? 1.65 + 0.32 * yawn : 2) + breath * 0.021 - nod * 0.043, 6, dt)
+    head.rotation.x = damp(head.rotation.x, pitch - 0.51 * yawn + listen * 0.048 + 0.012 * breath + nod * 0.137, 7, dt)
     head.rotation.y = damp(
       head.rotation.y,
       (reading ? -0.24 : pose === 'recap' ? -0.14 : 0) + look * (sleepy ? 0.008 : 0.069),
@@ -57,6 +64,8 @@ export function mountKitten(canvas: HTMLCanvasElement) {
     )
     head.rotation.z = damp(head.rotation.z, tilt + 0.012 * sin(time * 1.46), 5, dt)
     body.scale.y = damp(body.scale.y, 1 + 0.012 * breath, 8, dt)
+    scarf.position.y = 0.94 + 0.015 * breath - 0.027 * nod + 0.055 * mouth.scale.y
+    bell.position.y = scarf.position.y - 0.09
     tail.rotation.x = -0.038 - 0.045 * sin(time * 1.24) - 0.135 * pulse(((time % 9) - 4) * 2)
     bell.rotation.z = damp(
       bell.rotation.z,
@@ -117,11 +126,11 @@ export function mountKitten(canvas: HTMLCanvasElement) {
     if (!w || !h) return
     const ratio = Math.min(2, devicePixelRatio * 1.5)
     renderer.setSize(Math.round(w * ratio), Math.round(h * ratio), false)
-    const half = Math.max(2.52, (2.06 * w) / h)
+    const half = Math.max(2.86, (2.22 * w) / h)
     camera.left = -half
     camera.right = half
-    camera.top = 1.83 + (half * h) / w
-    camera.bottom = 1.83 - (half * h) / w
+    camera.top = 1.74 + (half * h) / w
+    camera.bottom = 1.74 - (half * h) / w
     camera.updateProjectionMatrix()
     refresh()
   })

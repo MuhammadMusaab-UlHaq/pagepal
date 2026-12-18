@@ -16,24 +16,6 @@ describe('one-hand reading', () => {
     for (let i = 0; i < 8; i++) expect(intent.frame(pinch(0.9 - i * 0.1), 100 * i)).toBeUndefined()
     expect(intent.state).toBe('waiting')
   })
-  it('ignores pinch jitter and releases with hysteresis', () => {
-    const intent = armed()
-    intent.frame(pinch(0.6), 400)
-    expect(intent.frame(pinch(0.58), 500)).toBeUndefined()
-    expect(intent.frame(pinch(0.59), 600)).toBeUndefined()
-    expect(intent.frame({ ...pinch(0.5), pinch: 0.39 }, 700)).toEqual({ drag: 0.12 })
-    expect(intent.frame({ ...pinch(0.4), pinch: 0.56 }, 800)).toBeUndefined()
-    expect(intent.state).toBe('waiting')
-  })
-  it('moves the page in both directions and stops on loss', () => {
-    const intent = armed()
-    intent.frame(pinch(0.6), 400)
-    intent.frame(pinch(0.58), 500)
-    expect(intent.frame(pinch(0.54), 600)).toMatchObject({ drag: expect.any(Number) })
-    expect(intent.frame(pinch(0.64), 700)).toEqual({ drag: -0.12 })
-    intent.frame(null, 800)
-    expect(intent.frame(pinch(0.4), 900)).toBeUndefined()
-  })
   it.each([1, -1])('turns once for direction %i even if the hand returns', (dir) => {
     const intent = armed()
     expect(intent.frame({ ...palm, x: 0.6 - dir * 0.12 }, 400)).toBeUndefined()
@@ -75,18 +57,4 @@ describe('one-hand reading', () => {
     expect(hand?.x).toBeCloseTo(0.7)
     expect(hand?.pinch).toBeCloseTo(27 / 96)
   })
-})
-it('keeps a pinch when the remaining fingers stay extended', () => {
-  const intent = armed()
-  for (const at of [400, 500, 600]) intent.frame({ ...palm, pinch: 0.39 }, at)
-  expect(intent.state).toBe('pinch')
-  expect(intent.frame({ ...palm, pinch: 0.45, y: 0.5 }, 700)).toEqual({ drag: 0.12 })
-})
-
-it('does not scroll when a completed hold moves before release', () => {
-  const intent = armed()
-  intent.frame(pinch(0.6), 400)
-  intent.finishHold()
-  for (const at of [500, 600, 700]) expect(intent.frame(pinch(0.4), at)).toBeUndefined()
-  expect(intent.state).toBe('waiting')
 })

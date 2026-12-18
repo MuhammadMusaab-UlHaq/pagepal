@@ -7,7 +7,6 @@ import {
   getDoc,
   getDocFile,
   getExplanation,
-  saveMark,
   getQuiz,
   getRecap,
   listStudySessions,
@@ -944,32 +943,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
             <HandControls
               viewport={view === 'pdf' ? pagesRef : textViewRef}
               actions={{
-                selected: view === 'text' ? chosen : null,
                 offer: !buddyCollapsed ? offer?.intervention : undefined,
-                layout: () => {
-                  if (view === 'text' && textViewRef.current) return textViewportLayout(textViewRef.current).paragraphs
-                  if (pagesRef.current && controls) return pdfViewportLayout(pagesRef.current,controls,doc.sections).paragraphs
-                  return []
-                },
-                text: id => findParagraph(id)?.text,
-                explain: id => {
-                  if (session.getSnapshot().offer) return
-                  const request: Intervention = {
-                    id: crypto.randomUUID(), at: Date.now(), kind: 'explain', paragraphIds: [id],
-                    whyNow: { detected: 'You chose a paragraph', threshold: 'Confirmed by you', action: 'Explain this paragraph' },
-                  }
-                  setBuddyCollapsed(false)
-                  setAccepted(request)
-                  setNotNow(null)
-                  writeAnswer(request)
-                },
-                save: async id => {
-                  const old = marks.find(item=>item.paragraphId===id)
-                  if (old?.bookmark) return
-                  const mark = { paragraphId:id, highlight:false, note:'', ...old, bookmark:true }
-                  await saveMark(doc.id,mark)
-                  setMarks(prev=>[mark,...prev.filter(item=>item.paragraphId!==id)])
-                },
                 respond: yes => {
                   if (!offer || session.getSnapshot().offer?.intervention.id !== offer.intervention.id) return
                   if (yes) acceptOffer(offer)
@@ -978,15 +952,21 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
                     setNotNow(offer.intervention.kind)
                   }
                 },
-                zoom: view==='pdf' && controls ? direction=>direction>0 ? controls.zoomIn() : controls.zoomOut() : undefined,
               }}
               blocked={cameraDialogStep !== null || outlineOpen || findOpen || (view === 'pdf' && !controls)}
               turn={view === 'pdf' ? direction => {
+                const pages = pagesRef.current
+                if (!pages) return 0
+                const current = pages.querySelector('.page[data-page-number="' + pageNumber + '"]')
+                const step = direction * pages.clientHeight * 0.85
+                if (!current || current.clientHeight > pages.clientHeight) return step
                 const next = pageNumber + direction
                 if (next < 1 || next > doc.pageCount) return 0
-                const pages = pagesRef.current
                 const page = pages?.querySelector('.page[data-page-number="' + next + '"]')
-                if (pages && page) return page.getBoundingClientRect().top - pages.getBoundingClientRect().top
+                if (page) {
+                  if (page.clientHeight > pages.clientHeight) return step
+                  return page.getBoundingClientRect().top - pages.getBoundingClientRect().top
+                }
                 controls?.turnPage(next)
                 return 0
               } : undefined}

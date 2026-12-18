@@ -28,10 +28,10 @@ export function OfferCard({ offer, sections, collapsed, onYes, onNotNow }: Offer
         {offerAsk(offer, sections)}
       </p>
       <div className="offer-actions">
-        <button type="button" aria-describedby="offer-ask" onClick={onYes}>
+        <button type="button" data-thumb="up" aria-describedby="offer-ask" onClick={onYes}>
           Yes
         </button>
-        <button type="button" onClick={onNotNow}>
+        <button type="button" data-thumb="down" onClick={onNotNow}>
           Not now
         </button>
       </div>
