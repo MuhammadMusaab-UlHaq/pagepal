@@ -100,6 +100,32 @@ describe('GazeTracker', () => {
     // After a long gap with no frames (a slow laptop), three new frames decide on their own.
     expect(paragraphs(run(Array(3).fill('p7'), tracker, T0 + 5000))).toEqual(['p7'])
   })
+
+  it('switches promptly after a sustained fixation on a sequential, reread, or jumped paragraph', () => {
+    const frameMs = 33 // ~30 Hz webcam stream
+    const frames = [
+      ...Array(30).fill('p1'), // 1 full window on p1
+      ...Array(10).fill('p2'), // sequential advance
+      ...Array(10).fill('p1'), // reread backwards
+      ...Array(10).fill('p5'), // intentional jump
+    ]
+    const signals = run(frames, new GazeTracker(), T0, frameMs)
+    expect(paragraphs(signals)).toEqual(['p1', 'p2', 'p1', 'p5'])
+    // Each transition should happen near ~231 ms (8 frames at 33 ms: 7 * 33 = 231 ms >= 200 ms), well under 600 ms.
+    expect(signals[1]!.at - (T0 + 30 * frameMs)).toBeLessThan(300)
+    expect(signals[2]!.at - (T0 + 40 * frameMs)).toBeLessThan(300)
+    expect(signals[3]!.at - (T0 + 50 * frameMs)).toBeLessThan(300)
+  })
+
+  it('does not switch early on a brief glance shorter than the sustained transition threshold', () => {
+    const frameMs = 33
+    const frames = [
+      ...Array(30).fill('p1'),
+      ...Array(4).fill('p2'), // 3 * 33 = 99 ms < 200 ms
+      ...Array(10).fill('p1'),
+    ]
+    expect(paragraphs(run(frames, new GazeTracker(), T0, frameMs))).toEqual(['p1'])
+  })
 })
 
 describe('gazeErrorPx', () => {
@@ -183,6 +209,22 @@ describe('locateParagraphInLayout', () => {
     expect(locateParagraphInLayout({ x: 700, y: 200 }, twoColLayout)).toBe('right0')
     // Far outside right column beyond multi-column horizontal margin
     expect(locateParagraphInLayout({ x: 940, y: 200 }, twoColLayout)).toBeNull()
+  })
+
+  it('applies vertical tolerance across top and bottom viewport edges without loosening horizontal bounds', () => {
+    const edgeLayout: ViewportLayout = {
+      viewport: { left: 60, right: 960, top: 40, bottom: 720 },
+      paragraphs: [
+        { id: 'pTop', index: 0, left: 260, right: 760, top: 50, bottom: 180 },
+        { id: 'pBottom', index: 1, left: 260, right: 760, top: 560, bottom: 710 },
+      ],
+    }
+    expect(locateParagraphInLayout({ x: 500, y: 10 }, edgeLayout)).toBe('pTop')
+    expect(locateParagraphInLayout({ x: 500, y: 750 }, edgeLayout)).toBe('pBottom')
+    // Beyond GAZE_MARGIN_Y_PX (48 px) past the viewport/paragraph edge returns null
+    expect(locateParagraphInLayout({ x: 500, y: 769 }, edgeLayout)).toBeNull()
+    // Outside horizontal viewport still returns null even inside vertical tolerance
+    expect(locateParagraphInLayout({ x: 970, y: 750 }, edgeLayout)).toBeNull()
   })
 })
 

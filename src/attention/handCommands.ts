@@ -8,17 +8,28 @@ export interface Features {
   center: Point
 }
 export type HandCommand = { kind: Thumb } | { kind: 'clear' }
-const HOLD_MS = 450
+const HOLD_MS = 550
 const MAX_RETURN_DISTANCE = 0.19
 
 export function features(p: Point[], width: number, height: number, side: string): Features {
   const dist = (a: number, b: number) =>
     Math.hypot((p[a].x - p[b].x) * width, (p[a].y - p[b].y) * height)
   const palm = dist(5, 17)
-  const folded = [8, 12, 16, 20].every(i => dist(i, 0) <= dist(i - 2, 0) + palm * 0.23)
+  const folded = [8, 12, 16, 20].every(i => dist(i, 0) <= dist(i - 2, 0) + palm * 0.28)
   const dy = (p[4].y - p[2].y) * height
-  const vertical = Math.abs(dy) > palm * 0.55 && Math.abs(p[4].x - p[2].x) * width < Math.abs(dy) * 0.75
-  return { side, center: p[9], sign: folded && vertical ? (dy < 0 ? 'up' : 'down') : null }
+  const vertical = Math.abs(dy) > palm * 0.5 && Math.abs(p[4].x - p[2].x) * width < Math.abs(dy) * 0.9
+  const tipDy = (p[4].y - p[3].y) * height
+  const thumbExtended =
+    tipDy * dy > 0 &&
+    Math.abs(tipDy) > palm * 0.15 &&
+    dist(4, 6) > palm * 0.55 &&
+    dist(4, 5) > palm * 0.55
+  const pastKnuckle = dy < 0 ? p[4].y < p[5].y : p[4].y > p[5].y
+  return {
+    side,
+    center: p[9],
+    sign: folded && vertical && thumbExtended && pastKnuckle ? (dy < 0 ? 'up' : 'down') : null,
+  }
 }
 
 export class HandCommands {

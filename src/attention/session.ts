@@ -13,7 +13,7 @@ import {
 } from '../api.ts'
 import { MAX_SESSION_EVENTS_PER_REQUEST } from '../limits.ts'
 import type { AttentionState, EpochMs, Intervention, OpenSession, SessionEvent, Signal, StudyDoc } from '../types.ts'
-import { forgetPose, holdPoses, resetGaze, setGazeOn, startCamera, type CameraStatus } from './camera.ts'
+import { forgetPose, holdPoses, resetGaze, resetGazeWindow as resetCameraGazeWindow, setGazeOn, startCamera, type CameraStatus } from './camera.ts'
 import { ContextLayer, type CameraStopCause, type LayerDebugState, type LayerOutput, type OfferTrigger } from './contextLayer.ts'
 import { startSensors } from './sensors.ts'
 import {
@@ -239,6 +239,11 @@ export function finishCalibration(errorPx: number | null): GazeStatus {
 /** The reader's view gives where its paragraphs are on screen; null while it shows none. Never sees the gaze. */
 export function setParagraphLocator(locate: ParagraphLocator | null): void {
   locator = locate
+}
+
+/** Drops stale gaze-paragraph votes when navigation or reflow changes what text is visible, keeping calibration. */
+export function resetGazeWindow(): void {
+  if (current?.status === 'running') resetCameraGazeWindow()
 }
 
 /**

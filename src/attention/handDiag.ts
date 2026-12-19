@@ -8,7 +8,10 @@ export interface HandDebug {
   pose: string
   palmOpen: boolean
   latencyMs: number | null
+  actualHz: number | null
+  targetHz: number
   lastAction: string
+  lastReaderAction: string
   movedPx: number
 }
 
@@ -22,10 +25,18 @@ export function resetHandDebug(status?: HandStatus) {
         pose: '',
         palmOpen: false,
         latencyMs: null,
+        actualHz: null,
+        targetHz: 12,
         lastAction: '',
+        lastReaderAction: '',
         movedPx: 0,
       }
     : null
+}
+
+export function reportReaderAction(action: string) {
+  if (!handDebug) return
+  handDebug.lastReaderAction = action
 }
 
 export function reportHand(hand: Hand | null, count: number, latencyMs: number, command?: HandAction) {

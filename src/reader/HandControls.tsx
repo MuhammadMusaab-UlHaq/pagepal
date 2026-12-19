@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { handDebug, resetHandDebug } from '../attention/handDiag.ts'
+import { handDebug, reportReaderAction, resetHandDebug } from '../attention/handDiag.ts'
 import { trackHands, type HandStatus } from '../attention/handTracking.ts'
 import type { HandAction } from '../attention/handIntent.ts'
 import { stopSpeaking } from '../voice/speech.ts'
@@ -12,6 +12,7 @@ interface Props {
   viewport: RefObject<HTMLDivElement | null>
   blocked: boolean
   turn?: (direction: 1 | -1) => number
+  onNavigate?: () => void
 }
 
 const labels: Record<HandStatus, string> = {
@@ -25,7 +26,7 @@ const labels: Record<HandStatus, string> = {
   lag: 'Waiting for a fresh frame',
 }
 
-export function HandControls({ actions, viewport, blocked, turn }: Props) {
+export function HandControls({ actions, viewport, blocked, turn, onNavigate }: Props) {
   const [mode, setMode] = useState<'off' | 'practice' | 'live'>('off')
   const [status, setStatus] = useState<HandStatus>('loading')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -37,6 +38,7 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
   useLayoutEffect(() => {
     latestTurn.current = turn
   }, [turn])
+  const notifyNavigate = useEffectEvent(() => onNavigate?.())
   const failed = status === 'failed'
   const [hold, setHold] = useState<{ id: string; pose: string; value: number } | null>(null)
   const offerId = actions.offer?.id
@@ -104,7 +106,10 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
       target = practice ? sample! : reader!
       if (!practice) {
         stopSpeaking('reader-narration')
-        respond(false)
+        notifyNavigate()
+        if (import.meta.env.DEV) {
+          reportReaderAction(command.turn > 0 ? 'Page forward' : 'Page backward')
+        }
       }
       cancel()
       distance = !practice && latestTurn.current
@@ -130,7 +135,15 @@ export function HandControls({ actions, viewport, blocked, turn }: Props) {
       (command) => {
         if (dialog.current?.open) return practiceRef.current?.recognize(command)
         setHold(null)
-        if (command.kind !== 'clear') respond(command.kind === 'up')
+        if (command.kind !== 'clear') {
+          if (import.meta.env.DEV) {
+            const active = !!thumbTarget()
+            reportReaderAction(
+              active ? (command.kind === 'up' ? 'Accepted offer' : 'Dismissed offer') : 'Ignored (no offer)',
+            )
+          }
+          respond(command.kind === 'up')
+        }
       },
       () => thumbTarget(),
       move,

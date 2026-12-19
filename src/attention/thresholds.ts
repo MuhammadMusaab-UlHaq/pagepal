@@ -21,6 +21,7 @@ export const GAZE_SAMPLE_GAP_MS = 150     // gap if capturing multiple frames pe
 export const GAZE_CHECK_S = 2             // looking at each accuracy-check dot
 export const GAZE_MAX_ERROR_PX = 150      // a median error above this is too rough to tell paragraphs apart
 export const GAZE_WINDOW_MS = 1000        // the gaze paragraph is the one most of this last stretch of frames agree on
+export const GAZE_TRANSITION_MS = 200    // sustained consecutive hits on a new paragraph switch early without waiting for the 1 s window to clear
 export const GAZE_MIN_SAMPLES = 3         // frames needed to decide at all: in that stretch, on a paragraph, and per check dot
 export const GAZE_MIN_HIT_SHARE = 0.25    // share of those frames that must be on a paragraph, else the eyes are likely elsewhere
 export const GAZE_AGREE_SHARE = 0.6       // share of the frames on a paragraph that must agree, else the gaze paragraph is unsure

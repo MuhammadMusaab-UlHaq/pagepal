@@ -14,7 +14,7 @@ const LOAD_TIMEOUT_MS = 15000
 const WORK_TIMEOUT_MS = 2000
 const FPS_WINDOW_MS = 10000
 const NORMAL_HZ = 12
-const LOW_HZ = 8
+const LOW_HZ = 10
 const FRAME_WIDTH = 480
 
 export type HandStatus = HandState | 'loading' | 'blocked' | 'failed' | 'pair' | 'lag'
@@ -25,6 +25,34 @@ export interface Feedback {
   delay: number
   rate: number
   actualHz: number | null
+}
+
+export interface HandFrameTelemetry {
+  at: number
+  receivedAt: number
+  count: number
+  status: HandStatus
+  pose: string
+  handX: number | null
+  handY: number | null
+  palmOpen: boolean
+  thumbCandidate: 'up' | 'down' | null
+  progress: number
+  delayMs: number
+  targetHz: number
+  actualHz: number | null
+  swipeCommand: HandAction | null
+  thumbCommand: 'up' | 'down' | null
+  staleDropped: boolean
+}
+
+let onHandTelemetry: ((frame: HandFrameTelemetry) => void) | null = null
+
+export function subscribeHandTelemetry(listener: (frame: HandFrameTelemetry) => void): () => void {
+  onHandTelemetry = listener
+  return () => {
+    if (onHandTelemetry === listener) onHandTelemetry = null
+  }
 }
 
 export function trackHands(
@@ -137,10 +165,9 @@ export function trackHands(
         return
       }
       if (busy || at < nextCapture) return
-      // Carry a small scheduling overshoot forward so a 15 Hz camera can deliver 12 Hz instead of 7.5.
+      // Advance strictly by one interval without adding artificial half-interval stall after slow frames.
       const interval = 1000 / sampleHz
-      nextCapture =
-        at - nextCapture >= interval ? at + interval : Math.max(nextCapture + interval, at + interval / 2)
+      nextCapture = at >= nextCapture + interval ? at + interval : nextCapture + interval
       if (fps && baseline) {
         windowStart ||= at
         fpsSum += fps
@@ -217,6 +244,25 @@ export function trackHands(
       intent.frame(null, data.at)
       if (gestures.frame(null, data.at)) gesture({ kind: 'clear' })
       publish('lag')
+      onHandTelemetry?.({
+        at: data.at,
+        receivedAt: performance.now(),
+        count: data.count,
+        status: 'lag',
+        pose: 'Waiting for a fresh frame',
+        handX: data.hand?.x ?? null,
+        handY: data.hand?.y ?? null,
+        palmOpen: data.hand?.open ?? false,
+        thumbCandidate: gestures.candidate,
+        progress: gestures.progress,
+        delayMs: Math.round(delay),
+        targetHz: sampleHz,
+        actualHz: recentFrames.length < 3 ? null
+          : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0])),
+        swipeCommand: null,
+        thumbCommand: null,
+        staleDropped: true,
+      })
       return
     }
     recentFrames = recentFrames.filter((at) => data.at - at <= 1500)
@@ -233,12 +279,35 @@ export function trackHands(
     const pose = data.count > 1 ? 'Show one hand'
       : gestures.candidate ? 'Thumbs ' + gestures.candidate
       : data.hand?.open ? 'Open palm' : data.hand ? 'Relaxed' : data.count ? 'Move closer' : 'No hand'
-    publish(data.count > 1 ? 'pair' : data.hand ? intent.state : 'waiting')
+    const nextStatus: HandStatus = data.count > 1 ? 'pair' : data.hand ? intent.state : 'waiting'
+    publish(nextStatus)
+    const computedActualHz = recentFrames.length < 3 ? null
+      : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0]))
     if (import.meta.env.DEV && handDebug) {
       reportHand(data.hand, data.count, delay, command)
       handDebug.pose = pose
+      handDebug.actualHz = computedActualHz
+      handDebug.targetHz = sampleHz
       if (other && other.kind !== 'clear') handDebug.lastAction = 'Thumbs ' + other.kind
     }
+    onHandTelemetry?.({
+      at: data.at,
+      receivedAt: lastResult,
+      count: data.count,
+      status: nextStatus,
+      pose,
+      handX: data.hand?.x ?? null,
+      handY: data.hand?.y ?? null,
+      palmOpen: data.hand?.open ?? false,
+      thumbCandidate: gestures.candidate,
+      progress: gestures.progress,
+      delayMs: Math.round(delay),
+      targetHz: sampleHz,
+      actualHz: computedActualHz,
+      swipeCommand: command ?? null,
+      thumbCommand: other && other.kind !== 'clear' ? other.kind : null,
+      staleDropped: false,
+    })
     if (gestures.candidate || data.at - lastFeedback >= 100 || command || other) {
       lastFeedback = data.at
       feedback({
@@ -247,8 +316,7 @@ export function trackHands(
         pose,
         delay: Math.round(delay),
         rate: sampleHz,
-        actualHz: recentFrames.length < 3 ? null
-          : Math.round((1000 * (recentFrames.length - 1)) / (data.at - recentFrames[0])),
+        actualHz: computedActualHz,
       })
     }
     if (other) gesture(other)

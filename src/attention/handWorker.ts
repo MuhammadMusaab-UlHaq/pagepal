@@ -4,13 +4,24 @@ import { measureHand } from './handIntent.ts'
 
 async function load() {
   const files = await FilesetResolver.forVisionTasks('/mediapipe/wasm', true)
-  const detector = await HandLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: '/mediapipe/models/hand_landmarker.task' },
-    runningMode: 'VIDEO',
+  const options = {
+    runningMode: 'VIDEO' as const,
     numHands: 2,
     minHandDetectionConfidence: 0.65,
     minTrackingConfidence: 0.6,
-  })
+  }
+  let detector: HandLandmarker
+  try {
+    detector = await HandLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: '/mediapipe/models/hand_landmarker.task', delegate: 'GPU' },
+      ...options,
+    })
+  } catch {
+    detector = await HandLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetPath: '/mediapipe/models/hand_landmarker.task' },
+      ...options,
+    })
+  }
   self.onmessage = ({
     data,
   }: MessageEvent<{ preview: boolean; bitmap: ImageBitmap; at: number; generation: number }>) => {

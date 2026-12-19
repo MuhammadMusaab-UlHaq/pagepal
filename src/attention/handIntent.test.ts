@@ -57,4 +57,40 @@ describe('one-hand reading', () => {
     expect(hand?.x).toBeCloseTo(0.7)
     expect(hand?.pinch).toBeCloseTo(27 / 96)
   })
+
+  it.each([1, -1])('recognizes slow and fast deliberate %i swipes across variable intervals', (dir) => {
+    // Fast deliberate swipe (~180 ms) under variable frame timing (90-140 ms)
+    const fast = armed()
+    expect(fast.frame({ ...palm, x: 0.6 - dir * 0.09 }, 390)).toBeUndefined()
+    expect(fast.frame({ ...palm, x: 0.6 - dir * 0.18 }, 480)).toEqual({ turn: dir })
+
+    // Slow deliberate swipe (~400 ms) with variable 130-210 ms gaps inside POSE_GAP_MS
+    const slow = armed()
+    expect(slow.frame({ ...palm, x: 0.6 - dir * 0.06 }, 440)).toBeUndefined()
+    expect(slow.frame({ ...palm, x: 0.6 - dir * 0.12 }, 630)).toBeUndefined()
+    expect(slow.frame({ ...palm, x: 0.6 - dir * 0.17 }, 700)).toEqual({ turn: dir })
+  })
+
+  it('rejects return motion across cooldown and unsettled movement until neutral rest settles', () => {
+    const intent = armed()
+    expect(intent.frame({ ...palm, x: 0.48 }, 400)).toBeUndefined()
+    expect(intent.frame({ ...palm, x: 0.36 }, 500)).toEqual({ turn: 1 })
+    expect(intent.state).toBe('rest')
+
+    // Return stroke inside RETURN_MS (650 ms) and still moving at 1160 ms never triggers opposite swipe
+    expect(intent.frame({ ...palm, x: 0.48 }, 750)).toBeUndefined()
+    expect(intent.frame({ ...palm, x: 0.6 }, 980)).toBeUndefined()
+    expect(intent.frame({ ...palm, x: 0.72 }, 1160)).toBeUndefined()
+    expect(intent.state).toBe('rest')
+
+    // Settled frames re-arm once cooldown expired, then allow a second deliberate swipe without duplicates
+    expect(intent.frame({ ...palm, x: 0.72 }, 1260)).toBeUndefined()
+    expect(intent.frame({ ...palm, x: 0.72 }, 1360)).toBeUndefined()
+    expect(intent.state).toBe('waiting')
+    expect(intent.frame({ ...palm, x: 0.72 }, 1460)).toBeUndefined()
+    expect(intent.state).toBe('ready')
+    expect(intent.frame({ ...palm, x: 0.62 }, 1560)).toBeUndefined()
+    expect(intent.frame({ ...palm, x: 0.52 }, 1660)).toEqual({ turn: 1 })
+    expect(intent.frame({ ...palm, x: 0.40 }, 1760)).toBeUndefined()
+  })
 })

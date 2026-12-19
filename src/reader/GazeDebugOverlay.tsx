@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { handDebug } from '../attention/handDiag.ts'
 import type { GazeDiagnostics } from '../attention/gazeDiag.ts'
@@ -6,6 +6,25 @@ import * as session from '../attention/session.ts'
 import { REREAD_COUNT } from '../attention/thresholds.ts'
 
 type DebugSnapshot = ReturnType<typeof session.getDebugSnapshot>
+
+interface IntegratedDiagEvent {
+  atIso: string
+  sessionStatus: string
+  gazeStatus: string
+  skipReason: string
+  attentionState: string
+  paragraphId: string | null
+  visibleParagraphCount: number
+  gazeFps: number
+  handHz: number | null
+  handDelayMs: number | null
+  rereadCount: number
+  lastGesture: string
+  lastReaderAction: string
+  viewportResized: boolean
+}
+
+const MAX_DIAG_LOG_ENTRIES = 300
 
 /**
  * Dev-only visual gaze overlay (toggle with Ctrl+Shift+G or `?debug=gaze`).
@@ -15,7 +34,9 @@ export function GazeDebugOverlay() {
   const [open, setOpen] = useState(
     () => import.meta.env.DEV && new URLSearchParams(window.location.search).get('debug') === 'gaze',
   )
-  const [state, setState] = useState<{ diag: GazeDiagnostics | null; snap: DebugSnapshot } | null>(null)
+  const [state, setState] = useState<{ diag: GazeDiagnostics | null; snap: DebugSnapshot; logCount: number } | null>(null)
+  const logRef = useRef<IntegratedDiagEvent[]>([])
+  const lastKeyRef = useRef('')
 
   useEffect(() => {
     if (!import.meta.env.DEV) return
@@ -32,15 +53,67 @@ export function GazeDebugOverlay() {
   useEffect(() => {
     if (!import.meta.env.DEV || !open) return
     const sample = () => {
+      const diag = window.__pagepalGazeDiag ?? null
+      const snap = session.getDebugSnapshot()
+      const hd = handDebug
+      const attentionState = snap.layer?.state ?? 'none'
+      const paragraphId = diag?.currentParagraphId ?? null
+      const rereadCount = snap.layer?.gazeReread.rereadCount ?? 0
+      const skipReason = diag?.skipReason ?? 'n/a'
+      const lastGesture = hd?.lastAction ?? ''
+      const lastReaderAction = hd?.lastReaderAction ?? ''
+      const viewportResized = diag?.viewportResized ?? false
+      const key = `${snap.status}|${snap.gaze}|${skipReason}|${attentionState}|${paragraphId}|${rereadCount}|${lastGesture}|${lastReaderAction}|${viewportResized}`
+      if (key !== lastKeyRef.current) {
+        lastKeyRef.current = key
+        logRef.current.push({
+          atIso: new Date().toISOString(),
+          sessionStatus: snap.status,
+          gazeStatus: snap.gaze,
+          skipReason,
+          attentionState,
+          paragraphId,
+          visibleParagraphCount: diag?.layout?.paragraphs.length ?? 0,
+          gazeFps: diag?.fps ?? 0,
+          handHz: hd?.actualHz ?? null,
+          handDelayMs: hd?.latencyMs ?? null,
+          rereadCount,
+          lastGesture,
+          lastReaderAction,
+          viewportResized,
+        })
+        if (logRef.current.length > MAX_DIAG_LOG_ENTRIES) {
+          logRef.current = logRef.current.slice(-MAX_DIAG_LOG_ENTRIES)
+        }
+      }
       setState({
-        diag: window.__pagepalGazeDiag ?? null,
-        snap: session.getDebugSnapshot(),
+        diag,
+        snap,
+        logCount: logRef.current.length,
       })
     }
     sample()
     const timer = setInterval(sample, 80)
     return () => clearInterval(timer)
   }, [open])
+
+  function exportLog() {
+    const payload = {
+      format: 'pagepal-integrated-diag',
+      exportedAtIso: new Date().toISOString(),
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      events: logRef.current,
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'pagepal-integrated-diag.json'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 
   if (!import.meta.env.DEV || !open) return null
 
@@ -112,18 +185,27 @@ export function GazeDebugOverlay() {
       <aside className="gaze-debug-panel" aria-label="Gaze diagnostics">
         <div className="gaze-debug-head">
           <strong>Gaze and hand diagnostics</strong>
-          <button type="button" className="quiet" onClick={() => setOpen(false)}>
-            Close
-          </button>
+          <div>
+            <button type="button" className="quiet" onClick={exportLog}>
+              Export log ({state?.logCount ?? 0})
+            </button>{' '}
+            <button type="button" className="quiet" onClick={() => setOpen(false)}>
+              Close
+            </button>
+          </div>
         </div>
         <div className="gaze-debug-row">
           FPS: <b>{diag?.fps ?? 0}</b> · Gate: <b>{diag?.skipReason ?? 'n/a'}</b> · State:{' '}
           <b>{layer?.state ?? 'none'}</b> · Gaze: <b>{snap.gaze}</b>
         </div>
         <div className="gaze-debug-row">
+          Paragraph: <b>{diag?.currentParagraphId ?? 'none'}</b> · Visible boxes: <b>{paragraphs.length}</b>
+        </div>
+        <div className="gaze-debug-row">
           Calibration:{' '}
           <b>{diag?.errorPx !== null && diag?.errorPx !== undefined ? `${Math.round(diag.errorPx)}px` : 'uncalibrated'}</b>
           {diag?.sampleCount ? ` (${diag.sampleCount} samples)` : ''}
+          {diag?.viewportResized ? ' · window resized (recalibrate)' : ''}
         </div>
         {gazeReread && (
           <div className="gaze-debug-row">
@@ -177,8 +259,15 @@ function HandReadout({ snap, practice = false }: { snap: DebugSnapshot; practice
       <div>{hint()}</div>
       {data && <>
         {!practice && <canvas data-hand-preview="" aria-label="Mirrored camera with hand landmarks" />}
-        <div>Detected <b>{data.count}</b> · Pose <b>{data.pose || '–'}</b> · Frame delay <b>{data.latencyMs === null ? '–' : data.latencyMs+' ms'}</b></div>
-        <div>Last action <b>{data.lastAction || '–'}</b> · Moved <b>{Math.abs(Math.round(data.movedPx))} px</b></div>
+        <div>
+          Detected <b>{data.count}</b> · Pose <b>{data.pose || '–'}</b> · Rate{' '}
+          <b>{data.actualHz === null ? '–' : `${data.actualHz}/${data.targetHz} Hz`}</b> · Delay{' '}
+          <b>{data.latencyMs === null ? '–' : data.latencyMs + ' ms'}</b>
+        </div>
+        <div>
+          Last gesture <b>{data.lastAction || '–'}</b> · Last action <b>{data.lastReaderAction || '–'}</b> · Moved{' '}
+          <b>{Math.abs(Math.round(data.movedPx))} px</b>
+        </div>
       </>}
     </section>
   )

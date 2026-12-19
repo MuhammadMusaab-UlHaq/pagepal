@@ -367,6 +367,10 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
       }
       return cached
     }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(invalidate) : null
+    observer?.observe(container)
+    const textColumn = view === 'text' ? container.querySelector('.text-column') : null
+    if (textColumn) observer?.observe(textColumn)
     container.addEventListener('scroll', invalidate, { passive: true })
     window.addEventListener('resize', invalidate, { passive: true })
     session.setParagraphLocator((x, y) => {
@@ -375,12 +379,14 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
       return layout ? locateParagraphInLayout({ x, y }, layout) : null
     })
     return () => {
+      observer?.disconnect()
       container.removeEventListener('scroll', invalidate)
       window.removeEventListener('resize', invalidate)
       session.setParagraphLocator(null)
+      session.resetGazeWindow()
       publishGazeDiag({ layout: null })
     }
-  }, [view, controls, doc.sections, zoom, outlineOpen, findOpen])
+  }, [view, controls, doc.sections, zoom, outlineOpen, findOpen, buddyCollapsed, focusMode])
 
   // Leaving the reader, closing the tab or switching away from it sends the place straight away.
   useEffect(() => {
@@ -532,6 +538,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
    * its pages take.
    */
   function markJump({ untilReport = false } = {}) {
+    session.resetGazeWindow()
     nextChangeIsJump.current = true
     clearTimeout(jumpExpiry.current)
     if (untilReport) return
@@ -954,6 +961,7 @@ function Reader({ opened, initialParagraphId, onCantShow, dropMessage }: ReaderP
                 },
               }}
               blocked={cameraDialogStep !== null || outlineOpen || findOpen || (view === 'pdf' && !controls)}
+              onNavigate={() => session.resetGazeWindow()}
               turn={view === 'pdf' ? direction => {
                 const pages = pagesRef.current
                 if (!pages) return 0

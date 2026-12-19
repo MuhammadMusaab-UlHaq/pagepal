@@ -13,6 +13,7 @@ export interface GazeDiagnostics {
   sampleCount: number
   currentParagraphId: string | null
   layout: ViewportLayout | null
+  viewportResized: boolean
 }
 
 declare global {
@@ -34,5 +35,6 @@ export function publishGazeDiag(update: Partial<GazeDiagnostics>): void {
     currentParagraphId:
       update.currentParagraphId !== undefined ? update.currentParagraphId : (prev?.currentParagraphId ?? null),
     layout: update.layout !== undefined ? update.layout : (prev?.layout ?? null),
+    viewportResized: update.viewportResized ?? prev?.viewportResized ?? false,
   }
 }

@@ -10,6 +10,7 @@ import {
   GAZE_MULTI_COL_MARGIN_X_PX,
   GAZE_ON_SCREEN_SHARE,
   GAZE_SINGLE_COL_MARGIN_X_PX,
+  GAZE_TRANSITION_MS,
   GAZE_WINDOW_MS,
 } from './thresholds.ts'
 
@@ -101,8 +102,8 @@ export function locateParagraphInLayout(point: Point, layout: ViewportLayout): s
     paragraphs.length === 0 ||
     point.x < viewport.left ||
     point.x > viewport.right ||
-    point.y < viewport.top ||
-    point.y > viewport.bottom
+    point.y < viewport.top - GAZE_MARGIN_Y_PX ||
+    point.y > viewport.bottom + GAZE_MARGIN_Y_PX
   ) {
     return null
   }
@@ -157,11 +158,19 @@ export class GazeTracker {
    * back to it again.
    */
   private paragraphNow(): string | null {
-    const hits = this.samples.map((sample) => sample.paragraphId).filter((id) => id !== null)
-    if (hits.length < Math.max(GAZE_MIN_SAMPLES, GAZE_MIN_HIT_SHARE * this.samples.length)) return null
+    const hitSamples = this.samples.filter((sample): sample is Sample & { paragraphId: string } => sample.paragraphId !== null)
+    if (hitSamples.length < Math.max(GAZE_MIN_SAMPLES, GAZE_MIN_HIT_SHARE * this.samples.length)) return null
+    const sent = this.sent?.paragraphId ?? null
+    if (sent !== null) {
+      const transitioned = sustainedTransition(hitSamples, sent)
+      if (transitioned !== null) {
+        this.samples = this.samples.filter((sample) => sample.at >= transitioned.startedAt)
+        return transitioned.paragraphId
+      }
+    }
+    const hits = hitSamples.map((sample) => sample.paragraphId)
     const agreed = agreedParagraph(hits)
     if (agreed !== null) return agreed
-    const sent = this.sent?.paragraphId ?? null
     if (sent !== null && share(hits, sent) >= 1 - GAZE_AGREE_SHARE) return sent
     return null
   }
@@ -171,6 +180,24 @@ export class GazeTracker {
     this.samples = []
     this.sent = null
   }
+}
+
+function sustainedTransition(
+  hitSamples: readonly (Sample & { paragraphId: string })[],
+  currentParagraphId: string,
+): { paragraphId: string; startedAt: EpochMs } | null {
+  const lastHit = hitSamples[hitSamples.length - 1]
+  if (!lastHit || lastHit.paragraphId === currentParagraphId) return null
+  let runCount = 0
+  let startedAt = lastHit.at
+  for (let i = hitSamples.length - 1; i >= 0; i--) {
+    const sample = hitSamples[i]!
+    if (sample.paragraphId !== lastHit.paragraphId) break
+    runCount++
+    startedAt = sample.at
+  }
+  if (runCount < GAZE_MIN_SAMPLES || lastHit.at - startedAt < GAZE_TRANSITION_MS) return null
+  return { paragraphId: lastHit.paragraphId, startedAt }
 }
 
 /** The paragraph at least GAZE_AGREE_SHARE of the hits are on; null if none is. */

@@ -11,7 +11,7 @@ import type { Signal } from '../types.ts'
 import { BlinkGuard, HeadMotionGuard } from './blinkGuard.ts'
 import { CHECK_SPOTS, GazeTracker, gazeCorrection, gazeErrorPx, type LocatedGaze, type Point } from './gaze.ts'
 import { publishGazeDiag, type GazeSkipReason } from './gazeDiag.ts'
-import { HeadPoseTracker, type HeadPose, type Landmark } from './headPose.ts'
+import { headAngles, HeadPoseTracker, type HeadPose, type Landmark } from './headPose.ts'
 import { OneEuroFilter2D } from './oneEuro.ts'
 import {
   GAZE_BLINK_MAX_SCORE,
@@ -33,6 +33,35 @@ export interface CameraCheckState {
   baselineSet: boolean
 }
 
+export interface CameraFrameTelemetry {
+  monotonicMs: number
+  epochMs: number
+  cameraWidth: number
+  cameraHeight: number
+  fps: number
+  processingDurationMs: number
+  faceDetected: boolean
+  boundingBox: { x: number; y: number; width: number; height: number } | null
+  headPoseMatrix: {
+    yawDeg: number
+    pitchDeg: number
+    rollDeg: number
+    tx: number
+    ty: number
+    tz: number
+  } | null
+  headAngles: { yawDeg: number; pitchDeg: number } | null
+  blinkScore: number | null
+  headSteady: boolean | null
+  skipReason: GazeSkipReason
+  rawUnclamped: Point | null
+  rawClamped: Point | null
+  filtered: Point | null
+  instantParagraphId: string | null
+  votedParagraphId: string | null
+  onScreen: boolean | null
+}
+
 const RESTART_GAP_MS = 500
 const NO_FRAMES_LIMIT_MS = 5000
 const WATCHDOG_INTERVAL_MS = 1000
@@ -46,11 +75,26 @@ let lastRun: Promise<void> = Promise.resolve()
 let stream: MediaStream | null = null
 type FrameConsumer = (video: HTMLVideoElement, fps: number) => void
 let onHandFrame: FrameConsumer | null = null
+let onFrameTelemetry: ((frame: CameraFrameTelemetry) => void) | null = null
 
 export function subscribeHandFrames(consume: FrameConsumer) {
   onHandFrame = consume
   return () => {
     if (onHandFrame === consume) onHandFrame = null
+  }
+}
+
+export function subscribeFrameTelemetry(listener: (frame: CameraFrameTelemetry) => void): () => void {
+  onFrameTelemetry = listener
+  return () => {
+    if (onFrameTelemetry === listener) onFrameTelemetry = null
+  }
+}
+
+export function attachPreviewVideo(video: HTMLVideoElement): () => void {
+  video.srcObject = stream
+  return () => {
+    video.srcObject = null
   }
 }
 
@@ -73,6 +117,7 @@ let cancelMeasure: (() => void) | null = null
 let fitting = false
 let calibrationRun = 0
 let calibrationSamples: CalibrationSample[] = []
+let calibrationViewport: { width: number; height: number } | null = null
 const blinkGuard = new BlinkGuard({
   blinkThreshold: GAZE_BLINK_MAX_SCORE,
   postBlinkHoldMs: GAZE_POST_BLINK_HOLD_MS,
@@ -145,11 +190,16 @@ export function setGazeOn(on: boolean): void {
   blinkGuard.reset()
 }
 
+export function resetGazeWindow(): void {
+  gazeTracker?.reset()
+}
+
 export function resetGaze(): void {
   setGazeOn(false)
   dot?.finish(false)
   cancelMeasure?.()
   correction = { x: 0, y: 0 }
+  calibrationViewport = null
   calibrationRun += 1
   calibrationSamples = []
   activeTracker?.reset()
@@ -162,6 +212,7 @@ export function resetGaze(): void {
     errorPx: null,
     sampleCount: 0,
     currentParagraphId: null,
+    viewportResized: false,
   })
 }
 
@@ -235,7 +286,8 @@ export async function checkGazeAccuracy(
   // Keep the acceptance threshold and reported error independent of correction.
   const errorPx = gazeErrorPx(checks)
   correction = gazeCorrection(checks)
-  publishGazeDiag({ errorPx, sampleCount })
+  calibrationViewport = { width: window.innerWidth, height: window.innerHeight }
+  publishGazeDiag({ errorPx, sampleCount, viewportResized: false })
   return errorPx
 }
 
@@ -423,6 +475,7 @@ async function run(
     if (document.visibilityState === 'hidden' || fitting) return
     if (video.readyState < 2 || video.videoWidth === 0 || video.currentTime === lastVideoTime) return
     lastVideoTime = video.currentTime
+    const frameStart = performance.now()
     const now = Date.now()
     lastFrameAt = now
     fpsFrames += 1
@@ -447,17 +500,22 @@ async function run(
       const allLandmarks = detection?.allLandmarks
       const points = allLandmarks && allLandmarks.length >= 468 ? scaleLandmarks(allLandmarks, capW, capH) : null
 
+      let rawUnclamped: Point | null = null
       let rawPx: Point | null = null
       let pred: Point | null = null
       let skipReason: GazeSkipReason = 'noFace'
+      let blinkScore: number | null = null
+      let headSteady: boolean | null = null
+      let instantHit: LocatedGaze | null = null
 
       if (detection && points && points.length >= 478) {
         skipReason = 'ok'
-        const blinkScore = Math.max(
+        blinkScore = Math.max(
           detection.blendshapes?.eyeBlinkLeft ?? 0,
           detection.blendshapes?.eyeBlinkRight ?? 0,
         )
-        const gate = blinkGuard.check(now, { blinkScore, headSteady: motion.steady(now, points[33]!, points[263]!) })
+        headSteady = motion.steady(now, points[33]!, points[263]!)
+        const gate = blinkGuard.check(now, { blinkScore, headSteady })
 
         if (gate !== 'ok') {
           smoother.clearWindow()
@@ -484,6 +542,7 @@ async function run(
             const vh = Math.max(1, window.innerHeight)
             const raw = et.predictWithDetection(imageData, detection)
             if (Number.isFinite(raw.x) && Number.isFinite(raw.y)) {
+              rawUnclamped = { x: raw.x, y: raw.y }
               const clampedX = Math.max(-0.1, Math.min(1.1, raw.x / vw))
               const clampedY = Math.max(-0.1, Math.min(1.1, raw.y / vh))
               rawPx = { x: clampedX * vw, y: clampedY * vh }
@@ -507,19 +566,65 @@ async function run(
         if (held !== null) onSignal({ type: 'headPose', at: held.since, pose: held.pose })
         // Transient blink skips shouldn't vote as off-screen or break a 3 s reread settle timer.
         if (gazeOn && (pred !== null || skipReason === 'noFace')) {
-          const hit = pred ? locateGaze(pred, locate) : null
-          const gazeSignal = gaze.frame(now, hit)
+          instantHit = pred ? locateGaze(pred, locate) : null
+          const gazeSignal = gaze.frame(now, instantHit)
           if (gazeSignal) onSignal(gazeSignal)
         }
       }
 
+      const viewportResized =
+        calibrationViewport !== null &&
+        (Math.abs(window.innerWidth - calibrationViewport.width) > 80 ||
+          Math.abs(window.innerHeight - calibrationViewport.height) > 80)
       publishGazeDiag({
         rawPrediction: rawPx,
         prediction: pred,
         skipReason,
         fps: currentFps,
         currentParagraphId: gazeOn ? gaze.currentParagraphId : null,
+        viewportResized,
       })
+      if (onFrameTelemetry) {
+        const radToDeg = 180 / Math.PI
+        const hp = detection?.headPose
+        onFrameTelemetry({
+          monotonicMs: frameStart,
+          epochMs: now,
+          cameraWidth: capW,
+          cameraHeight: capH,
+          fps: currentFps,
+          processingDurationMs: performance.now() - frameStart,
+          faceDetected: !!(detection && points && points.length >= 478),
+          boundingBox: detection?.boundingBox
+            ? {
+                x: detection.boundingBox.x,
+                y: detection.boundingBox.y,
+                width: detection.boundingBox.width,
+                height: detection.boundingBox.height,
+              }
+            : null,
+          headPoseMatrix: hp
+            ? {
+                yawDeg: hp.yaw * radToDeg,
+                pitchDeg: hp.pitch * radToDeg,
+                rollDeg: hp.roll * radToDeg,
+                tx: hp.translationX,
+                ty: hp.translationY,
+                tz: hp.translationZ,
+              }
+            : null,
+          headAngles: points ? headAngles(points) : null,
+          blinkScore,
+          headSteady,
+          skipReason,
+          rawUnclamped,
+          rawClamped: rawPx,
+          filtered: pred,
+          instantParagraphId: instantHit ? instantHit.paragraphId : null,
+          votedParagraphId: gazeOn ? gaze.currentParagraphId : null,
+          onScreen: instantHit ? instantHit.onScreen : pred ? locateGaze(pred, locate).onScreen : null,
+        })
+      }
     } catch (error) {
       console.error(error)
       fail()
@@ -546,6 +651,7 @@ async function run(
   video.srcObject = null
   stream = null
   correction = { x: 0, y: 0 }
+  calibrationViewport = null
   holdingPoses = false
   dot?.finish(false)
   cancelMeasure?.()

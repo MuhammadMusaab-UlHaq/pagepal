@@ -11,8 +11,28 @@ import { applySavedTheme } from './theme.ts'
 
 applySavedTheme()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root')!)
+
+if (import.meta.env.DEV && window.location.pathname === '/dev/gaze-benchmark') {
+  void import('./dev/GazeBenchmarkPage.tsx').then(({ GazeBenchmarkPage }) => {
+    root.render(
+      <StrictMode>
+        <GazeBenchmarkPage />
+      </StrictMode>,
+    )
+  })
+} else if (import.meta.env.DEV && window.location.pathname === '/dev/gesture-benchmark') {
+  void import('./dev/GestureBenchmarkPage.tsx').then(({ GestureBenchmarkPage }) => {
+    root.render(
+      <StrictMode>
+        <GestureBenchmarkPage />
+      </StrictMode>,
+    )
+  })
+} else {
+  root.render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+}
