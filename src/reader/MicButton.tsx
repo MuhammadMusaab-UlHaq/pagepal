@@ -1,3 +1,5 @@
+import { useContext, useEffect } from 'react'
+import { BuddyReactions } from './buddy/reactions.ts'
 import type { VoiceStatus } from '../voice/useVoiceInput.ts'
 
 interface MicButtonProps {
@@ -9,6 +11,12 @@ interface MicButtonProps {
 }
 
 export function MicButton({ status, level, idleLabel, onStart, onStop }: MicButtonProps) {
+  const reactions = useContext(BuddyReactions)
+  useEffect(() => {
+    if (status === 'idle') return
+    reactions?.voice(status)
+    return () => reactions?.voice('idle')
+  }, [reactions, status])
   const writing = status === 'writing'
   const listening = status === 'listening'
   return (

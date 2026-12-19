@@ -1,10 +1,12 @@
-import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, useMemo, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { formatDuration } from '../attention/contextLayer.ts'
 import type { CameraChoice, GazeStatus, SessionCamera, SessionOffer, SessionStatus } from '../attention/session.ts'
 import { SESSION_PAUSE_LIMIT_S } from '../attention/thresholds.ts'
 import { NextIcon, ReadingIcon } from '../components/icons.tsx'
 import type { EpochMs, InterventionKind, Section } from '../types.ts'
+import { BuddyReactions } from './buddy/reactions.ts'
+import type { VoiceStatus } from '../voice/useVoiceInput.ts'
 import { StudyCat } from './StudyCat.tsx'
 import { CameraRow } from './CameraRow.tsx'
 import { ChatBox, type ChatPrefill, type ChatTurn } from './ChatBox.tsx'
@@ -106,6 +108,9 @@ export function BuddyPanel({
   onSeeSummary,
   summaryFailing,
 }: BuddyPanelProps) {
+  const [voice, setVoice] = useState<VoiceStatus>('idle')
+  const [result, setResult] = useState<boolean | null>(null)
+  const reactions = useMemo(() => ({ voice: setVoice, answer: setResult }), [])
   const messagesRef = useRef<HTMLElement>(null)
   const messagesHeadingRef = useRef<HTMLHeadingElement>(null)
   const acceptedRef = useRef<HTMLElement>(null)
@@ -271,10 +276,20 @@ export function BuddyPanel({
           {dockBadge ?? (collapsed ? <><ReadingIcon /> Buddy</> : <NextIcon />)}
         </button>
       </div>
+      <BuddyReactions value={reactions}>
       <div id="buddy-panel-content" className="buddy-column-content" hidden={collapsed}>
         <section className="buddy-card" aria-labelledby="buddy-heading">
           {hasText && !collapsed && (
-            <StudyCat status={status} help={offer?.intervention.kind ?? accepted?.kind ?? null} />
+            <StudyCat
+              status={status}
+              offer={offer?.intervention.kind ?? null}
+              offerId={offerId}
+              accepted={answer?.status === 'done' ? accepted?.kind ?? null : null}
+              writing={answer?.status === 'writing' || chat?.answer.status === 'writing' || voice === 'writing'}
+              listening={voice === 'listening'}
+              quiz={answer?.status === 'quiz'}
+              feedback={result === null ? null : result ? 'correct' : 'encourage'}
+            />
           )}
           <h2 id="buddy-heading">{welcoming ? 'Ready to read' : 'Study session'}</h2>
           {!welcoming && <p>{buddyLine(hasText, status, activeMinutes)}</p>}
@@ -334,6 +349,7 @@ export function BuddyPanel({
           />
         )}
       </div>
+      </BuddyReactions>
       {/* Heard, not seen. Filled from code: see announce() */}
       <p ref={offerNewsRef} className="visually-hidden" role="status" />
       <p ref={sessionNewsRef} className="visually-hidden" role="status" />

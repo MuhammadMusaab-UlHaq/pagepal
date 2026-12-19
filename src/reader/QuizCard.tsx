@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { BuddyReactions } from './buddy/reactions.ts'
+import { useContext, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { QuizQuestion } from '../types.ts'
 import { isReaderShortcutAllowed } from './readerShortcuts.ts'
 import { matchQuizOption } from '../voice/voiceReplies.ts'
@@ -24,6 +25,8 @@ function spokenQuestion(question: QuizQuestion): string {
 }
 
 export function QuizCard({ questions, paragraphIds, collapsed, onReviewSection, onFinished }: QuizProps) {
+  const reactions = useContext(BuddyReactions)
+  useEffect(() => () => reactions?.answer(null), [reactions])
   const [index, setIndex] = useState(0)
   const [picked, setPicked] = useState<number | null>(null) // for the question on screen
   const [correct, setCorrect] = useState(0)
@@ -51,11 +54,13 @@ export function QuizCard({ questions, paragraphIds, collapsed, onReviewSection, 
   const last = index === questions.length - 1
 
   function pick(option: number) {
+    reactions?.answer(option === question.answer)
     setPicked(option)
     if (option === question.answer) setCorrect((count) => count + 1)
   }
 
   function goOn() {
+    reactions?.answer(null)
     if (last) {
       setFinished(true)
       onFinished(correct, questions.length)
